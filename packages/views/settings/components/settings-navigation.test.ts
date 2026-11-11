@@ -23,12 +23,12 @@ describe("settings location", () => {
       "tab=preferences&section=style",
       { tab: "appearance", section: "theme", integration: null },
     ],
-    ["tab=lark", { tab: "channels", section: null, integration: "lark" }],
-    ["tab=infoflow", { tab: "channels", section: null, integration: "infoflow" }],
+    ["tab=lark", { tab: "channels", section: null, integration: null }],
     [
       "tab=integrations&integration=slack",
-      { tab: "channels", section: null, integration: "slack" },
+      { tab: "channels", section: null, integration: null },
     ],
+    ["tab=channels&integration=telegram", { tab: "channels", section: null, integration: null }],
     ["tab=integrations", { tab: "channels", section: null, integration: null }],
     [
       "tab=integrations&integration=vcs",
@@ -44,14 +44,6 @@ describe("settings location", () => {
     ],
   ])("resolves the retired %s entry", (search, expected) => {
     expect(resolve(search)).toEqual(expected);
-  });
-
-  it("routes the InfoFlow channel detail under Channels", () => {
-    expect(resolve("tab=channels&integration=infoflow")).toEqual({
-      tab: "channels",
-      section: null,
-      integration: "infoflow",
-    });
   });
 
   it("keeps server redirects from the GitHub App install working", () => {

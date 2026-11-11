@@ -41,9 +41,6 @@ vi.mock("./tabs/mcp-config-tab", () => ({
 vi.mock("./tabs/agent-mcp-tab", () => ({
   AgentMcpTab: () => <div>agent-mcp-tab</div>,
 }));
-vi.mock("./tabs/integrations-tab", () => ({
-  IntegrationsTab: () => <div>integrations-tab</div>,
-}));
 vi.mock("./tabs/qoder-agent-tab", () => ({
   QoderAgentTab: () => <div>qoder-agent-tab</div>,
 }));
@@ -61,9 +58,6 @@ const slackListingRef = vi.hoisted(() => ({
   current: { installations: [] as unknown[], configured: false },
 }));
 const telegramListingRef = vi.hoisted(() => ({
-  current: { installations: [] as unknown[], configured: false },
-}));
-const infoflowListingRef = vi.hoisted(() => ({
   current: { installations: [] as unknown[], configured: false },
 }));
 vi.mock("@multica/core/hooks", () => ({
@@ -85,12 +79,6 @@ vi.mock("@multica/core/telegram", () => ({
   telegramInstallationsOptions: () => ({
     queryKey: ["telegram", "installations"],
     queryFn: () => Promise.resolve(telegramListingRef.current),
-  }),
-}));
-vi.mock("@multica/core/infoflow", () => ({
-  infoflowInstallationsOptions: () => ({
-    queryKey: ["infoflow", "installations"],
-    queryFn: () => Promise.resolve(infoflowListingRef.current),
   }),
 }));
 
@@ -193,7 +181,6 @@ beforeEach(() => {
   larkListingRef.current = { installations: [], configured: false };
   slackListingRef.current = { installations: [], configured: false };
   telegramListingRef.current = { installations: [], configured: false };
-  infoflowListingRef.current = { installations: [], configured: false };
 });
 
 describe("AgentAdvancedSettings MCP section visibility", () => {
@@ -234,15 +221,12 @@ describe("AgentAdvancedSettings Integrations section visibility", () => {
     // Slack-only deployment was hiding the section (and its bind entry).
     ["Slack", slackListingRef],
     ["Telegram", telegramListingRef],
-    // Regression: the euler InfoFlow channel must stay in this gate, otherwise
-    // its bind entry is unreachable from the agent detail page.
-    ["InfoFlow", infoflowListingRef],
-  ])("shows Integrations once %s is configured", async (_name, ref) => {
+  ])("keeps channels out of settings when %s is configured", async (_name, ref) => {
     ref.current = { installations: [], configured: true };
     renderDialog([makeRuntime("claude")]);
     expect(
-      await screen.findByRole("tab", { name: /^Integrations$/i }),
-    ).toBeInTheDocument();
+      screen.queryByRole("tab", { name: /^Integrations$/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("hides Integrations when no channel integration is configured", () => {
@@ -303,20 +287,16 @@ describe("AgentAdvancedSettings section lists", () => {
     expect(sectionNames()).toEqual(["General", "Access", "Qoder Cloud Agents"]);
   });
 
-  it("keeps Integrations on Qoder, since the bridge runs chat", async () => {
-    // An IM message becomes a chat task, which the Qoder bridge runs. Only
-    // Integrations comes back: Skills, MCP and connected apps are still
-    // rejected by the bridge.
+  it("keeps channel management out of Qoder advanced settings", async () => {
     larkListingRef.current = { installations: [], configured: true };
     renderDialog([makeRuntime("qoder_cloud")]);
     expect(
-      await screen.findByRole("tab", { name: /^Integrations$/i }),
-    ).toBeInTheDocument();
+      screen.queryByRole("tab", { name: /^Integrations$/i }),
+    ).not.toBeInTheDocument();
     expect(sectionNames()).toEqual([
       "General",
       "Access",
       "Qoder Cloud Agents",
-      "Integrations",
     ]);
   });
 
