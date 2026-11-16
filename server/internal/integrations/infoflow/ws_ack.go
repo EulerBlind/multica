@@ -29,8 +29,8 @@ const (
 	// infoflowWriteTimeout bounds one ping/pong/ack write.
 	infoflowWriteTimeout = 10 * time.Second
 	// infoflowMaxReconnectAttempts bounds in-session redials. With the 120s
-	// default and doubling backoff that is ~30 minutes of trying; after that
-	// the Supervisor owns the rebuild.
+	// default and doubling backoff (120+240+480+960+1920s, plus jitter) the
+	// budget lasts ~62 minutes; after that the Supervisor owns the rebuild.
 	infoflowMaxReconnectAttempts = 5
 	// infoflowReconnectJitterRatio spreads reconnects when the platform sends
 	// no reconnect_nonce, so installations that dropped together do not redial
