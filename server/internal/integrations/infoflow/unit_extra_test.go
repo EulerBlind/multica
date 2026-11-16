@@ -136,7 +136,11 @@ func TestGroupSendBodyMentionsAsker(t *testing.T) {
 	if send.Body[1].Type != "TEXT" || send.Body[1].Content != "here you go" {
 		t.Fatalf("second element must be the reply text, got %+v", send.Body[1])
 	}
-	wire, err := json.Marshal(send.request())
+	payload, err := send.payload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +299,7 @@ func TestClientSDKTokenCacheAndInvalidate(t *testing.T) {
 	client := NewClient(srv.Client(), srv.URL)
 	send := func() error {
 		_, err := client.SendGroupMessage(context.Background(), "k", "s", infosdkGroupSend{
-			ToID: 123, MsgType: msgTypeText, Body: []im.GroupBody{{Type: "TEXT", Content: "hi"}},
+			AgentID: "14534", ToID: 123, MsgType: msgTypeText, Body: []im.GroupBody{{Type: "TEXT", Content: "hi"}},
 		})
 		return err
 	}

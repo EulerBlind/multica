@@ -77,7 +77,7 @@ func TestClientSDKTokenAndBusinessErrors(t *testing.T) {
 		defer srv.Close()
 		c := NewClient(srv.Client(), srv.URL)
 		_, err := c.SendGroupMessage(context.Background(), "k", "s", infosdkGroupSend{
-			ToID: 123, MsgType: msgTypeText, Body: []im.GroupBody{{Type: "TEXT", Content: "hi"}},
+			AgentID: "14534", ToID: 123, MsgType: msgTypeText, Body: []im.GroupBody{{Type: "TEXT", Content: "hi"}},
 		})
 		if !IsMessageTooLong(err) {
 			t.Fatalf("40060 must classify as ErrMessageTooLong, got %v", err)

@@ -9,14 +9,8 @@ import (
 	"net/http"
 	"time"
 
-	infosdk "icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk"
-	"icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk/bot/events"
 	"icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk/bot/websocket"
 )
-
-// infoflowEventRoute is the SDK dispatcher route every inbound event lands on;
-// the adapter does its own normalization, so one wildcard handler is enough.
-const infoflowEventRoute = "*"
 
 // infoflowRegistrationWait bounds the wait for the SDK's asynchronous callback
 // registration.
@@ -26,21 +20,27 @@ const infoflowRegistrationWait = 10 * time.Second
 // session state for a terminal disconnect.
 const infoflowSessionPollInterval = 5 * time.Second
 
-// wsConnector runs ONE InfoFlow long connection through the SDK.
+// wsConnector runs ONE InfoFlow long connection.
 //
-// Reconnect ownership: within a session the SDK owns reconnect (endpoint
-// refetch, dial, heartbeat, ACK, backoff). The channel run only ends when ctx is
-// cancelled — on a lease loss, a credential/config change, or shutdown — and
-// engine.Supervisor then rebuilds the channel with backoff. That matches the
-// pre-SDK adapter, where run() looped on the socket and only the Supervisor
-// re-dialled.
+// Ownership split:
+//   - the SDK owns endpoint allocation, dialing, the frame codec, heartbeat and
+//     in-session reconnect (ackSession in ws_ack.go);
+//   - the adapter owns the ACK point: it decodes each DATA frame, hands the raw
+//     JSON payload to onEvent, and writes event_ack only AFTER it returned nil
+//     — the pre-SDK "process, then ack" order. A failed delivery is not acked,
+//     so the platform keeps it for redelivery (at-least-once). The SDK's own
+//     Session is not used because it acks before the handler runs.
+//
+// The run ends when ctx is cancelled (lease loss, credential/config change,
+// shutdown) or the session reaches a terminal Disconnected state (connect
+// failure, or a socket that keeps dropping inside reconnectionGrace);
+// engine.Supervisor then rebuilds the channel with backoff.
 type wsConnector struct {
 	httpClient *http.Client
 	gateway    string
 	appKey     string
 	appSecret  string
 
-	newSDK  sdkClientFactory
 	appID   string
 	onEvent func(ctx context.Context, raw []byte) error
 	logger  *slog.Logger
@@ -51,12 +51,18 @@ type wsConnector struct {
 // the connector without a live gateway.
 type sessionFactory func(ctx context.Context) (infoflowSession, error)
 
-// infoflowSession is the slice of *websocket.Session the connector drives.
+// infoflowSession is the slice of the SDK session the connector drives. The
+// production implementation is ackSession; tests inject fakes.
 type infoflowSession interface {
 	Connect(ctx context.Context) error
 	WaitRegistration(ctx context.Context) error
 	Disconnect(ctx context.Context) error
 	State() websocket.State
+}
+
+// ackWriter is the post-processing ack hook a session may provide.
+type ackWriter interface {
+	ack(ctx context.Context, wire []byte) error
 }
 
 func (c *wsConnector) withDefaults() {
@@ -66,50 +72,46 @@ func (c *wsConnector) withDefaults() {
 	if c.gateway == "" {
 		c.gateway = defaultWSGateway
 	}
-	if c.newSDK == nil {
-		httpClient := c.httpClient
-		c.newSDK = func(appKey, appSecret string) (*infosdk.Client, error) {
-			return infosdk.NewClient(infosdk.Config{AppKey: appKey, AppSecret: appSecret, HTTPClient: httpClient})
-		}
-	}
 	if c.logger == nil {
 		c.logger = slog.Default()
 	}
 }
 
-// sdkClient builds the SDK facade for this connector's credentials.
-func (c *wsConnector) sdkClient() (*infosdk.Client, error) {
-	return c.newSDK(c.appKey, c.appSecret)
+// openSession builds the session for run: an injected factory wins (tests),
+// otherwise the adapter's ack-after-handling session.
+func (c *wsConnector) openSession(ctx context.Context) (infoflowSession, error) {
+	if c.session != nil {
+		return c.session(ctx)
+	}
+	return c.openAckSession(ctx)
 }
 
-// openSession builds the SDK session with the adapter's explicit lifecycle
-// switch: AutoRegister is OFF because the pre-SDK adapter never called
-// /imRobot/updateReCallUrl, and turning it on would change the application
-// callback mode for every deployment sharing the AppKey. AutoAck stays at the
-// SDK default (ack after the event is handed to a handler), matching the
-// pre-SDK "dispatch then ack" order.
-func (c *wsConnector) openSession(ctx context.Context) (infoflowSession, error) {
-	client, err := c.sdkClient()
-	if err != nil {
-		return nil, err
-	}
+// openAckSession builds the adapter's session on the SDK's Phase-1 allocator,
+// dialer and frame codec. The SDK Session itself is not used: it acks queued
+// frames before the handler runs (N109 B2, reproduced by probe-n110), which
+// would regress inbound delivery from at-least-once to at-most-once.
+func (c *wsConnector) openAckSession(ctx context.Context) (infoflowSession, error) {
 	if c.onEvent == nil {
 		return nil, errors.New("infoflow: inbound event handler not configured")
 	}
-	if err := client.Bot.Events.On(infoflowEventRoute, c.eventHandler(client)); err != nil {
-		return nil, fmt.Errorf("infoflow: register sdk event handler: %w", err)
-	}
-	autoRegister := false
-	return client.Bot.WebSocket.NewSession(websocket.SessionOptions{
-		Gateway: c.gateway,
-		HTTPClient: func() *http.Client {
-			if c.httpClient == nil {
-				return nil
-			}
-			return c.httpClient
-		}(),
-		AutoRegister: &autoRegister,
+	allocator, err := websocket.NewEndpointAllocator(websocket.EndpointOptions{
+		AppKey:     c.appKey,
+		AppSecret:  c.appSecret,
+		Gateway:    c.gateway,
+		HTTPClient: c.httpClient,
 	})
+	if err != nil {
+		return nil, err
+	}
+	return newAckSession(allocator, c.httpClient, func(ctx context.Context, wire []byte) error {
+		payload, ok := infoflowDataPayload(wire)
+		if !ok {
+			// Control/response/malformed frames never reach the adapter; they
+			// count as handled so ackSession acks them like the pre-SDK loop.
+			return nil
+		}
+		return c.onEvent(ctx, payload)
+	}), nil
 }
 
 // run opens the SDK session once and blocks until ctx is cancelled. It returns
@@ -121,15 +123,14 @@ func (c *wsConnector) run(ctx context.Context) error {
 	if c.onEvent == nil {
 		return errors.New("infoflow: inbound event handler not configured")
 	}
-	if c.session == nil {
-		c.session = c.openSession
-	}
-	session, err := c.session(ctx)
+	session, err := c.openSession(ctx)
 	if err != nil {
 		// SDK and allocator errors are secret-safe: they never carry the
 		// one-shot endpoint URL.
 		return fmt.Errorf("infoflow: open sdk websocket session: %w", err)
 	}
+	frames := make(chan []byte, infoflowFrameQueue)
+	c.installFrameSink(session, frames)
 	if err := session.Connect(ctx); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil
@@ -142,9 +143,12 @@ func (c *wsConnector) run(ctx context.Context) error {
 	waitErr := session.WaitRegistration(waitCtx)
 	cancelWait()
 	if waitErr != nil && ctx.Err() == nil {
-		c.logger.WarnContext(ctx, "infoflow: sdk callback registration did not complete", "error", waitErr)
+		c.logger.WarnContext(ctx, "infoflow: callback registration did not complete", "error", waitErr)
 	}
 	c.logger.InfoContext(ctx, "infoflow: sdk websocket session established", "installation_id", c.appID)
+	ack, _ := session.(ackWriter)
+	ticker := time.NewTicker(infoflowSessionPollInterval)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -152,25 +156,91 @@ func (c *wsConnector) run(ctx context.Context) error {
 			_ = session.Disconnect(disconnectCtx)
 			cancelDisconnect()
 			return nil
-		case <-time.After(infoflowSessionPollInterval):
-		}
-		if session.State() == websocket.StateDisconnected {
-			// The SDK exhausted its own reconnect budget and gave up: the
-			// connection is fatally broken, so hand the rebuild to the
-			// Supervisor instead of spinning here.
-			return errors.New("infoflow: sdk websocket session disconnected after reconnects")
+		case <-ticker.C:
+			if session.State() == websocket.StateDisconnected {
+				// The session gave up for good: hand the rebuild to the
+				// Supervisor instead of spinning here.
+				return errors.New("infoflow: websocket session disconnected after reconnects")
+			}
+		case wire := <-frames:
+			payload, ackable := infoflowDataPayload(wire)
+			if !ackable {
+				// Control frames, non-event DATA frames and malformed bodies
+				// never reach the adapter (pre-SDK behavior: no delivery, no
+				// ack).
+				continue
+			}
+			if err := c.onEvent(ctx, payload); err != nil {
+				// Pre-SDK semantics: no ack on failure, so the platform
+				// redelivers the message (at-least-once).
+				c.logger.WarnContext(ctx, "infoflow: inbound handling failed; frame left unacked",
+					"installation_id", c.appID, "error", err)
+				continue
+			}
+			if ack == nil {
+				continue
+			}
+			if err := ack.ack(ctx, wire); err != nil {
+				if errors.Is(err, errAckNoTransport) {
+					// No live socket: the platform redelivers this frame after
+					// reconnect, exactly like the pre-SDK loop.
+					continue
+				}
+				return fmt.Errorf("infoflow: write event ack: %w", err)
+			}
 		}
 	}
 }
 
-// parseFramePayload decodes a JSON event payload. It returns an error only for
-// an empty or non-JSON payload; both are dropped by the caller without
-// disturbing the SDK session.
-func parseFramePayload(raw json.RawMessage) (json.RawMessage, error) {
-	if len(raw) == 0 {
-		return nil, errors.New("infoflow: event has no payload")
+// installFrameSink routes a session's frames into the adapter queue. Sessions
+// expose frames through sinkSession (production) or an injected closure.
+func (c *wsConnector) installFrameSink(session infoflowSession, frames chan<- []byte) {
+	sink := func(wire []byte) {
+		select {
+		case frames <- wire:
+		default:
+			// Queue full: leave the frame unacked so the platform redelivers it
+			// instead of silently dropping it.
+			c.logger.WarnContext(context.Background(), "infoflow: inbound queue full, frame left unacked", "installation_id", c.appID)
+		}
 	}
-	copyPayload := append(json.RawMessage(nil), raw...)
+	if setter, ok := session.(interface{ onFrame(func([]byte)) }); ok {
+		setter.onFrame(sink)
+	}
+}
+
+// infoflowFrameQueue bounds the adapter's unacked in-flight window. A full
+// queue leaves the frame unacked (redelivery) rather than dropping it.
+const infoflowFrameQueue = 64
+
+// infoflowDataPayload decodes one canonical frame and returns the JSON payload
+// of an event DATA frame. Non-event frames (control, response, ack echoes) yield
+// ok=false.
+func infoflowDataPayload(wire []byte) (json.RawMessage, bool) {
+	frame, err := websocket.DecodeFrame(wire)
+	if err != nil || frame.GetMethod() != int32(websocket.MethodData) {
+		return nil, false
+	}
+	for _, header := range frame.GetHeaders() {
+		if header.GetKey() == "type" && header.GetValue() != "event" {
+			return nil, false
+		}
+	}
+	payload, err := parseFramePayload(frame.GetPayload())
+	if err != nil {
+		return nil, false
+	}
+	return payload, true
+}
+
+// parseFramePayload decodes one canonical DATA frame and returns its JSON
+// payload. Control frames, non-event DATA frames and malformed bodies yield an
+// error; the caller skips them without acking (the pre-SDK loop did the same).
+func parseFramePayload(payload []byte) (json.RawMessage, error) {
+	if len(payload) == 0 {
+		return nil, errors.New("infoflow: frame has no payload")
+	}
+	copyPayload := append(json.RawMessage(nil), payload...)
 	var probe any
 	if err := json.Unmarshal(copyPayload, &probe); err != nil {
 		return nil, err
@@ -178,24 +248,10 @@ func parseFramePayload(raw json.RawMessage) (json.RawMessage, error) {
 	return copyPayload, nil
 }
 
-// eventHandler is the SDK dispatcher handler: it forwards the event's raw
-// payload (the same bytes inbound.go has always parsed) and drops empty ones.
-func (c *wsConnector) eventHandler(*infosdk.Client) events.Handler {
-	return func(handlerCtx context.Context, event events.Event) error {
-		raw := event.RawPayload()
-		if len(raw) == 0 || c.onEvent == nil {
-			return nil
-		}
-		return c.onEvent(handlerCtx, json.RawMessage(raw))
-	}
-}
-
 // runWithGateway runs the connector like run, with the SDK endpoint gateway
 // overridden to gateway (tests only).
 func (c *wsConnector) runWithGateway(ctx context.Context, gateway string) error {
 	c.gateway = gateway
-	if c.session == nil {
-		c.session = c.openSession
-	}
+	c.withDefaults()
 	return c.run(ctx)
 }

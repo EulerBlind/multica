@@ -67,10 +67,12 @@ func (c *infoflowChannel) SendToTarget(ctx context.Context, target infoflowSendT
 	return channel.SendResult{MessageID: msgID}, nil
 }
 
-// Connect starts ONE InfoFlow long connection through the SDK and blocks until
-// ctx is cancelled. The SDK owns the wire protocol (endpoint fetch, frames,
-// heartbeat, ACK) and in-session reconnect; engine.Supervisor owns the channel
-// lifecycle and rebuilds it after a fatal failure or a lease loss.
+// Connect starts ONE InfoFlow long connection and blocks until ctx is
+// cancelled. The SDK owns endpoint allocation, dialing, the frame codec,
+// heartbeat and in-session reconnect; the adapter (ws_ack.go) owns the ACK
+// point so a frame is acked only after the handler succeeded. engine.Supervisor
+// owns the channel lifecycle and rebuilds it after a fatal failure or a lease
+// loss.
 func (c *infoflowChannel) Connect(ctx context.Context) error {
 	return c.connect(ctx, nil)
 }
@@ -88,7 +90,6 @@ func (c *infoflowChannel) connect(ctx context.Context, session sessionFactory) e
 		gateway:    c.client.gateway,
 		appKey:     c.appKey,
 		appSecret:  c.appSecret,
-		newSDK:     c.client.newSDK,
 		appID:      c.appID,
 		logger:     c.logger,
 		session:    session,

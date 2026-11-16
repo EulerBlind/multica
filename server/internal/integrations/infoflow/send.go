@@ -180,13 +180,23 @@ func (s *sender) sendTextOnly(ctx context.Context, target infoflowSendTarget, te
 	return s.sendOnce(ctx, target, text, msgTypeText)
 }
 
+// p2pBody assembles the pre-SDK 1:1 body shape: the recipient, the configured
+// agent id (or the chat id when none is configured) and the text.
+func (s *sender) p2pBody(chatID, senderID, text string) infosdkUserSend {
+	agent := s.agentID
+	if agent == "" {
+		agent = chatID
+	}
+	return infosdkUserSend{ToUser: senderID, AgentID: agent, Text: text}
+}
+
 // sendOnce posts exactly one message (no chunking) and returns its id.
 func (s *sender) sendOnce(ctx context.Context, target infoflowSendTarget, text string, msgType infoflowMsgType) (string, error) {
 	if target.ChatType == "p2p" {
 		if target.SenderID == "" {
 			return "", errors.New("infoflow: 1:1 send missing recipient")
 		}
-		return s.postUser(ctx, infosdkUserSend{ToUser: target.SenderID, AgentID: s.agentID, Text: text})
+		return s.postUser(ctx, s.p2pBody(target.ChatID, target.SenderID, text))
 	}
 	body, err := groupSendBody(target, s.agentID, text, msgType)
 	if err != nil {
@@ -195,9 +205,9 @@ func (s *sender) sendOnce(ctx context.Context, target infoflowSendTarget, text s
 	return s.postGroup(ctx, body)
 }
 
-// postGroup sends one assembled group body through the SDK, retrying once with
-// a fresh access token after a 401 (the SDK does not retry authentication
-// failures on its own).
+// postGroup sends one assembled group body through the SDK transport, retrying
+// once with a fresh access token after a 401 (the SDK does not retry
+// authentication failures on its own).
 func (s *sender) postGroup(ctx context.Context, body infosdkGroupSend) (string, error) {
 	var id string
 	err := s.withTokenRetry(ctx, func() error {
