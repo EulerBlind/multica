@@ -56,15 +56,18 @@ vi.mock("@multica/core/api", async (original) => ({
       "listDingTalkInstallations",
       "listWecomInstallations",
       "listTelegramInstallations",
+      "listInfoFlowInstallations",
       "registerSlackBYO",
       "registerDingTalkBYO",
       "registerWecomBYO",
       "registerTelegramBot",
+      "registerInfoFlowBYO",
       "deleteLarkInstallation",
       "deleteSlackInstallation",
       "deleteDingTalkInstallation",
       "deleteWecomInstallation",
       "deleteTelegramInstallation",
+      "deleteInfoFlowInstallation",
       "listAgentDingTalkGroups",
       "listAgents",
       "beginLarkInstall",
@@ -122,6 +125,7 @@ beforeEach(() => {
     "listDingTalkInstallations",
     "listWecomInstallations",
     "listTelegramInstallations",
+    "listInfoFlowInstallations",
   ] as const) {
     vi.mocked(api[name]).mockResolvedValue(listing() as never);
   }
@@ -339,7 +343,7 @@ describe("agent messaging channels", () => {
     expect(screen.queryByText("Telegram")).toBeNull();
   });
 
-  it.each(["lark", "slack", "dingtalk", "wecom", "telegram"] as const)(
+  it.each(["lark", "slack", "dingtalk", "wecom", "telegram", "infoflow"] as const)(
     "confirms %s disconnect and preserves the connection on failure",
     async (channel) => {
       const methods = {
@@ -348,6 +352,7 @@ describe("agent messaging channels", () => {
         dingtalk: ["listDingTalkInstallations", "deleteDingTalkInstallation"],
         wecom: ["listWecomInstallations", "deleteWecomInstallation"],
         telegram: ["listTelegramInstallations", "deleteTelegramInstallation"],
+        infoflow: ["listInfoFlowInstallations", "deleteInfoFlowInstallation"],
       } as const;
       const [list, remove] = methods[channel];
       vi.mocked(api[list]).mockResolvedValue(listing([active]) as never);
@@ -386,6 +391,7 @@ const platformName = {
   dingtalk: "DingTalk",
   wecom: "WeCom",
   telegram: "Telegram",
+  infoflow: "InfoFlow",
 } as const;
 
 describe("shared connection dialog", () => {
@@ -528,6 +534,42 @@ describe("shared connection dialog", () => {
     },
   );
 
+  it("connects an InfoFlow bot with the pasted application credentials", async () => {
+    const close = vi.fn();
+    vi.mocked(api.registerInfoFlowBYO).mockResolvedValue(active as never);
+    show(
+      <ChannelConnectDialog
+        agents={[agent]}
+        initialAgent={agent}
+        initialChannel="infoflow"
+        open
+        onOpenChange={close}
+      />,
+    );
+    const row = await screen.findByRole("button", { name: /^InfoFlow$/ });
+    await waitFor(() => expect(row).toBeEnabled());
+    fireEvent.click(row);
+    fireEvent.change(screen.getByLabelText("Application ID"), {
+      target: { value: "app-1" },
+    });
+    fireEvent.change(screen.getByLabelText("AppKey"), {
+      target: { value: "key-1" },
+    });
+    fireEvent.change(screen.getByLabelText("AppSecret"), {
+      target: { value: "secret-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() =>
+      expect(api.registerInfoFlowBYO).toHaveBeenCalledWith("ws-1", "agent-1", {
+        application_id: "app-1",
+        app_key: "key-1",
+        app_secret: "secret-1",
+        bot_user_id: undefined,
+      }),
+    );
+    await waitFor(() => expect(close).toHaveBeenCalledWith(false));
+  });
+
   it("keeps inputs and localized WeCom errors after rejected credentials", async () => {
     vi.mocked(api.registerWecomBYO).mockRejectedValue(
       new ApiError("English server detail", 400, "Bad Request", {
@@ -610,7 +652,7 @@ describe("workspace overview", () => {
     );
     expect(state.replace).toHaveBeenCalledWith("/acme/settings?tab=channels");
     expect(screen.getByText("Who can connect")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(5);
+    expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(6);
   });
 
   it("reports failed reads as unavailable and keeps a retry control", async () => {
