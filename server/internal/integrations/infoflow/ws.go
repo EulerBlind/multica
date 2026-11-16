@@ -41,8 +41,6 @@ type wsConnector struct {
 	onEvent func(ctx context.Context, raw []byte) error
 	logger  *slog.Logger
 	session sessionFactory
-	// pong writes one control pong on the live socket (wired by ackSession).
-	pong func(ctx context.Context, wire []byte) error
 }
 
 // sessionFactory opens the session; a field so tests can drive the connector
@@ -105,7 +103,6 @@ func (c *wsConnector) openAckSession(ctx context.Context) (infoflowSession, erro
 		return c.handleFrame(ctx, wire)
 	})
 	session.logger = c.logger
-	c.pong = session.write
 	return session, nil
 }
 
@@ -188,9 +185,8 @@ func (c *wsConnector) handleFrame(ctx context.Context, wire []byte) error {
 	}
 	if websocket.Method(frame.GetMethod()) == websocket.MethodControl &&
 		headerValue(frame.GetHeaders(), "type") == "ping" {
-		if err := c.writePong(ctx, frame.GetSeqId()); err != nil {
-			c.logger.WarnContext(ctx, "infoflow: write pong failed", "installation_id", c.appID, "error", err)
-		}
+		// A gateway ping is answered by the session, which owns the socket
+		// write; by the time this frame reaches the adapter the pong is out.
 		return nil
 	}
 	if frame.GetMethod() != int32(websocket.MethodData) {
@@ -212,15 +208,6 @@ func (c *wsConnector) handleFrame(ctx context.Context, wire []byte) error {
 		return nil
 	}
 	return c.onEvent(ctx, payload)
-}
-
-// writePong is installed by the session so the adapter can answer a control
-// ping. A connector used with an injected session simply has no write path.
-func (c *wsConnector) writePong(ctx context.Context, seq uint64) error {
-	if c.pong == nil {
-		return nil
-	}
-	return c.pong(ctx, pongFor(seq))
 }
 
 // headerValue returns the value of key in a frame's headers.

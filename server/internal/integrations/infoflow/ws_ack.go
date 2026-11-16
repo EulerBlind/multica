@@ -352,17 +352,6 @@ func (s *ackSession) handleFrame(transport websocket.Transport, wire []byte) {
 	}
 }
 
-// write writes one frame on the live socket (the connector's pong hook).
-func (s *ackSession) write(ctx context.Context, wire []byte) error {
-	s.mu.Lock()
-	transport := s.transport
-	s.mu.Unlock()
-	if transport == nil {
-		return errors.New("infoflow: websocket transport is not connected")
-	}
-	return s.writeOn(transport, wire)
-}
-
 // writeOn writes one frame on transport with the session write timeout.
 func (s *ackSession) writeOn(transport websocket.Transport, wire []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), s.writeTimeout)
