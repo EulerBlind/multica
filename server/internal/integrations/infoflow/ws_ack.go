@@ -89,10 +89,11 @@ type endpointAllocator interface {
 // State machine, mutated only under mu:
 //
 //	Disconnected --Connect()--> Connecting --dial ok--> Connected
-//	Connected --loss, first socket, held >= startupGrace--> Reconnecting
-//	Connected --loss, first socket, held <  startupGrace--> Disconnected (terminal)
-//	Connected --loss, later socket--> Reconnecting
-//	Reconnecting --dial ok--> Connected (attempts reset)
+//	Connected --any loss--> Reconnecting (socket detached, loss signalled to the owner)
+//	Reconnecting --first socket held < startupGrace--> Disconnected (terminal)
+//	Reconnecting --attempt consumed--> dial, Connected is NOT success yet
+//	Connected --held startupGrace without a loss--> attempts reset, owner parks
+//	Connected --lost inside startupGrace--> one more attempt consumed
 //	Reconnecting --attempts > budget--> Disconnected (terminal)
 //	any --Disconnect()--> Disconnected (terminal)
 //
@@ -115,11 +116,27 @@ type ackSession struct {
 	terminalErr error
 	generation  uint64
 	linkedOnce  bool
-	attempts    int
-	window      time.Duration
-	state       websocket.State
+	// held is how long the last socket that died had been up, and socketDied
+	// marks a loss the owner has not judged yet. A failed dial does not touch
+	// them, so the owner only ever judges real socket deaths.
+	held       time.Duration
+	socketDied bool
+	// attempts counts consumed redial attempts: one is consumed whenever a
+	// redial fails to dial or its socket dies inside startupGrace. Only a
+	// redialled socket that then survives the whole grace resets it, so a
+	// gateway that completes the handshake and drops at once cannot keep the
+	// budget from being spent.
+	attempts int
+	// redialled is set once any redial succeeded, so a later loss (even a
+	// short-lived one) is a recovery in progress, not a bad first connect.
+	redialled bool
+	window    time.Duration
+	state     websocket.State
+	// connectedAt is when the live socket was established; it measures the
+	// hold that decides whether a redial counts as a recovery. lastInbound is
+	// refreshed by every inbound frame and drives the read watchdog.
 	connectedAt time.Time
-	connected   bool
+	lastInbound time.Time
 	// reconnectOverride / reconnectNonce / reconnectBudget come from the
 	// endpoint's client_config (reconnect_interval / reconnect_nonce /
 	// reconnect_count; the platform's values win when present).
@@ -132,9 +149,17 @@ type ackSession struct {
 	ended   chan struct{}
 	endOnce sync.Once
 
-	// reconnecting is true while the single reconnect owner goroutine runs; a
-	// socket that dies during a redial must not start a second owner.
-	reconnecting bool
+	// ownerRunning is true while the single reconnect owner goroutine runs. The
+	// owner lives across repeated losses and only exits on Disconnect/terminal;
+	// every loss is handed to it through lossCh, so a socket that dies in the
+	// gap after the owner published Connected can never strand the session in
+	// Reconnecting with nobody driving it.
+	ownerRunning bool
+	// lossCh carries one wake-up per loss (buffered, so lost never blocks).
+	lossCh chan struct{}
+	// teardown is closed once by terminate/Disconnect to cut a stability wait.
+	teardown     chan struct{}
+	teardownOnce sync.Once
 
 	// stop ends the keepalive of the current socket; nil when idle.
 	stop chan struct{}
@@ -149,15 +174,21 @@ func newAckSession(allocator endpointAllocator, httpClient *http.Client, handle 
 		dialer:    websocket.NewCoderDialer,
 		handle:    handle,
 		logger:    slog.Default(),
+		// Pre-SDK semantics: the read deadline is fixed and only a frame
+		// restarts it, whatever cadence the platform sets for pings. The
+		// window must outlast one ping interval, or a healthy idle socket
+		// would be closed right before its ping.
 		readWindowFor: func(ping time.Duration) time.Duration {
-			if window := 2 * ping; window > defaultReadDeadline {
-				return window
+			if defaultReadDeadline > ping {
+				return defaultReadDeadline
 			}
-			return defaultReadDeadline
+			return ping + defaultReadDeadline
 		},
 		writeTimeout: infoflowWriteTimeout,
 		state:        websocket.StateDisconnected,
 		ended:        make(chan struct{}),
+		teardown:     make(chan struct{}),
+		lossCh:       make(chan struct{}, 1),
 	}
 }
 
@@ -212,7 +243,7 @@ func (s *ackSession) establish(ctx context.Context, first bool) error {
 	s.mu.Lock()
 	s.transport = transport
 	s.connectedAt = time.Now()
-	s.connected = true
+	s.lastInbound = s.connectedAt
 	s.window = s.readWindowFor(ping)
 	s.reconnectOverride = endpoint.Config.ReconnectInterval
 	s.reconnectBudget = endpoint.Config.ReconnectCount
@@ -270,7 +301,7 @@ func (s *ackSession) liveness(transport websocket.Transport) (time.Time, time.Du
 		window = defaultReadDeadline
 	}
 	live := s.transport == transport && s.state == websocket.StateConnected
-	return s.connectedAt, window, live
+	return s.lastInbound, window, live
 }
 
 // dropTransport closes transport and handles its loss. Safe to call from the
@@ -302,7 +333,7 @@ func (s *ackSession) received(gen uint64, wire []byte) {
 		return
 	}
 	transport := s.transport
-	s.connectedAt = time.Now()
+	s.lastInbound = time.Now()
 	s.mu.Unlock()
 	// Our own ack and lifecycle echoes are DATA frames with a non-event type:
 	// nothing to deliver, nothing to ack.
@@ -359,9 +390,10 @@ func (s *ackSession) writeOn(transport websocket.Transport, wire []byte) error {
 	return transport.Write(ctx, wire)
 }
 
-// lost handles a socket loss of generation gen exactly once. The first socket
-// that dies inside startupGrace is terminal; every later loss starts the
-// bounded, jittered reconnect loop.
+// lost records the end of the socket of generation gen exactly once. While the
+// owner is running the loss is only signalled to it; otherwise the loss starts
+// the owner. The owner is never replaced, so the session is never left in
+// Reconnecting with nobody driving it.
 func (s *ackSession) lost(gen uint64, first bool) {
 	s.mu.Lock()
 	if gen != s.generation || s.state != websocket.StateConnected {
@@ -370,27 +402,17 @@ func (s *ackSession) lost(gen uint64, first bool) {
 	}
 	transport := s.transport
 	held := time.Since(s.connectedAt)
+	owner := !s.ownerRunning
 	s.detachLocked()
-	s.connected = false
-	if first && held < defaultStartupGrace {
-		s.state = websocket.StateDisconnected
-		s.terminalErr = fmt.Errorf("infoflow: websocket dropped %s after connect", held.Round(time.Millisecond))
-		s.mu.Unlock()
-		s.end()
-		s.logger.Warn("infoflow: websocket dropped inside the startup grace; handing to supervisor",
-			"held_for", held.String())
-		if transport != nil {
-			_ = transport.Close()
-		}
-		return
-	}
 	s.linkedOnce = true
+	s.redialled = s.redialled || !first
 	s.state = websocket.StateReconnecting
-	owner := !s.reconnecting
-	s.reconnecting = true
-	if owner {
-		s.attempts = 0
-	}
+	// attempts is NOT reset here: only a redialled socket that then holds
+	// startupGrace refunds the round (N113-1). Clearing it on every loss lets a
+	// gateway that accepts and drops keep the budget unreachable.
+	s.socketDied = true
+	s.held = held
+	s.ownerRunning = true
 	s.mu.Unlock()
 	s.logger.Warn("infoflow: websocket connection lost; reconnecting", "held_for", held.String())
 	if transport != nil {
@@ -398,6 +420,11 @@ func (s *ackSession) lost(gen uint64, first bool) {
 	}
 	if owner {
 		go s.reconnect()
+		return
+	}
+	select {
+	case s.lossCh <- struct{}{}:
+	default:
 	}
 }
 
@@ -420,73 +447,152 @@ func (s *ackSession) detachLocked() {
 	s.generation++
 }
 
-// reconnect redials after a loss, at most maxReconnectAttempts times. Every
-// failed attempt is logged with its delay and error; exhausting the budget
-// makes the session terminal so the Supervisor takes over.
+// reconnect is the session's single reconnect owner. It starts at the first
+// loss and keeps running until the session goes terminal or is disconnected.
+//
+// Every round spends one attempt on a dial. The round's attempts are refunded
+// only once an established socket has held startupGrace without a loss, so a
+// gateway that completes the handshake and drops at once keeps spending
+// attempts until the budget is exhausted; the session then goes terminal and
+// run returns errReconnectExhausted for the Supervisor. A first socket that
+// dies inside the grace is terminal straight away: the endpoint cannot hold a
+// connection at all.
 func (s *ackSession) reconnect() {
 	for {
 		s.mu.Lock()
+		if s.state == websocket.StateConnected {
+			// The redialled socket held its grace: refund the round and park
+			// until the next loss starts a new one.
+			used := s.attempts
+			s.attempts = 0
+			s.ownerRunning = false
+			s.mu.Unlock()
+			s.logger.Info("infoflow: websocket redial held the startup grace", "attempts_used", used)
+			return
+		}
 		if s.state != websocket.StateReconnecting {
+			s.ownerRunning = false
 			s.mu.Unlock()
 			return
 		}
-		s.attempts++
-		attempt := s.attempts
-		delay := s.reconnectDelayLocked(attempt)
-		budget := maxReconnectAttempts
-		if s.reconnectBudget != nil && *s.reconnectBudget >= 0 {
-			budget = *s.reconnectBudget
-		}
-		overBudget := attempt > budget
-		ctx, cancel := context.WithCancel(context.Background())
-		s.cancelDial = cancel
-		s.mu.Unlock()
-		if overBudget {
-			cancel()
-			s.logger.Error("infoflow: websocket reconnect budget spent", "attempts", attempt-1, "max", budget)
-			s.terminate(errReconnectExhausted)
-			s.mu.Lock()
-			s.reconnecting = false
+		if s.socketDied {
+			s.socketDied = false
+			held, redialled := s.held, s.redialled
 			s.mu.Unlock()
-			return
-		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			cancel()
-			s.mu.Lock()
-			s.reconnecting = false
-			s.mu.Unlock()
-			return
-		case <-timer.C:
-		}
-		dialCtx, cancelTimeout := context.WithTimeout(ctx, infoflowSessionOpenTimeout)
-		err := s.establish(dialCtx, false)
-		cancelTimeout()
-		cancel()
-		s.mu.Lock()
-		s.cancelDial = nil
-		state := s.state
-		// The socket that just died during this attempt reset the counter in
-		// lost(); leave reconnecting set so it keeps owning the redial.
-		s.reconnecting = state == websocket.StateReconnecting
-		s.mu.Unlock()
-		if err != nil {
-			if state != websocket.StateReconnecting {
+			if !redialled && held < defaultStartupGrace {
+				s.logger.Warn("infoflow: websocket dropped inside the startup grace; handing to supervisor",
+					"held_for", held.String())
+				s.terminate(fmt.Errorf("infoflow: websocket dropped %s after connect", held.Round(time.Millisecond)))
 				return
 			}
-			s.logger.Warn("infoflow: websocket reconnect attempt failed",
-				"attempt", attempt, "max", budget, "retry_in", delay.String(), "error", err)
-			continue
+		} else {
+			s.mu.Unlock()
 		}
-		if state != websocket.StateConnected {
-			// Disconnect raced the successful dial: the socket was released.
+		dialled, keep := s.dialNext()
+		if !keep {
 			return
 		}
-		s.logger.Info("infoflow: websocket reconnected", "attempt", attempt)
-		return
+		if !dialled {
+			continue
+		}
+		if !s.waitStable(s.openedAt().Add(defaultStartupGrace)) {
+			// A loss inside the grace, or a shutdown: the next iteration
+			// judges the dead socket (or returns once the session went
+			// terminal).
+			continue
+		}
 	}
+}
+
+// dialNext spends one attempt on a dial. dialled reports the outcome and keep
+// reports whether the owner should go on (false once the session stopped
+// redialling).
+func (s *ackSession) dialNext() (dialled, keep bool) {
+	s.mu.Lock()
+	if s.state != websocket.StateReconnecting {
+		s.ownerRunning = false
+		s.mu.Unlock()
+		return false, false
+	}
+	s.attempts++
+	attempt, budget := s.attempts, s.reconnectBudgetLocked()
+	delay := s.reconnectDelayLocked(attempt)
+	if attempt > budget {
+		s.mu.Unlock()
+		s.logger.Error("infoflow: websocket reconnect budget spent", "attempts", attempt-1, "max", budget)
+		s.terminate(errReconnectExhausted)
+		return false, false
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancelDial = cancel
+	s.mu.Unlock()
+	timer := time.NewTimer(delay)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return false, false
+	case <-timer.C:
+	}
+	dialCtx, cancelTimeout := context.WithTimeout(ctx, infoflowSessionOpenTimeout)
+	err := s.establish(dialCtx, false)
+	cancelTimeout()
+	cancel()
+	s.mu.Lock()
+	s.cancelDial = nil
+	state := s.state
+	s.mu.Unlock()
+	if err == nil {
+		return true, true
+	}
+	if state != websocket.StateReconnecting {
+		s.mu.Lock()
+		s.ownerRunning = false
+		s.mu.Unlock()
+		return false, false
+	}
+	s.logger.Warn("infoflow: websocket reconnect attempt failed",
+		"attempt", attempt, "max", budget, "retry_in", delay.String(), "error", err)
+	return false, true
+}
+
+// waitStable waits until deadline for the socket opened last to keep holding.
+// It reports whether the session is still Connected on that same socket when
+// the grace runs out; a loss inside the window, teardown or a terminal session
+// report false.
+func (s *ackSession) waitStable(deadline time.Time) bool {
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-s.lossCh:
+	case <-s.teardownCh():
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state == websocket.StateConnected && !s.socketDied
+}
+
+// openedAt is when the live socket was established.
+func (s *ackSession) openedAt() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connectedAt
+}
+
+// teardownCh is closed by terminate so a stability wait cannot outlive it.
+func (s *ackSession) teardownCh() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.teardown
+}
+
+// reconnectBudgetLocked is the redial budget in force. Caller holds mu.
+func (s *ackSession) reconnectBudgetLocked() int {
+	if s.reconnectBudget != nil && *s.reconnectBudget >= 0 {
+		return *s.reconnectBudget
+	}
+	return maxReconnectAttempts
 }
 
 // reconnectDelayLocked is the wait before attempt N: the platform's
@@ -512,7 +618,6 @@ func (s *ackSession) terminate(reason error) {
 	s.mu.Lock()
 	transport := s.transport
 	s.detachLocked()
-	s.connected = false
 	s.state = websocket.StateDisconnected
 	if reason != nil {
 		s.terminalErr = reason
@@ -521,6 +626,7 @@ func (s *ackSession) terminate(reason error) {
 	s.cancelDial = nil
 	s.mu.Unlock()
 	s.end()
+	s.teardownOnce.Do(func() { close(s.teardown) })
 	if cancel != nil {
 		cancel()
 	}
@@ -537,12 +643,12 @@ func (s *ackSession) Disconnect(context.Context) error {
 	s.mu.Lock()
 	transport := s.transport
 	s.detachLocked()
-	s.connected = false
 	s.state = websocket.StateDisconnected
 	cancel := s.cancelDial
 	s.cancelDial = nil
 	s.mu.Unlock()
 	s.end()
+	s.teardownOnce.Do(func() { close(s.teardown) })
 	if cancel != nil {
 		cancel()
 	}
