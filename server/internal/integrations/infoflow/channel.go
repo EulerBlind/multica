@@ -68,11 +68,11 @@ func (c *infoflowChannel) SendToTarget(ctx context.Context, target infoflowSendT
 }
 
 // Connect starts ONE InfoFlow long connection and blocks until ctx is
-// cancelled. The SDK owns endpoint allocation, dialing, the frame codec,
-// heartbeat and in-session reconnect; the adapter (ws_ack.go) owns the ACK
-// point so a frame is acked only after the handler succeeded. engine.Supervisor
-// owns the channel lifecycle and rebuilds it after a fatal failure or a lease
-// loss.
+// cancelled. The SDK owns endpoint allocation, dialing and the frame codec;
+// keepalive (ping/pong + read watchdog), in-session reconnect and the ACK point
+// are the adapter's (ws_ack.go) so a frame is acked only after the handler
+// succeeded. engine.Supervisor owns the channel lifecycle and rebuilds it after
+// a fatal failure or a lease loss.
 func (c *infoflowChannel) Connect(ctx context.Context) error {
 	return c.connect(ctx, nil)
 }

@@ -124,75 +124,21 @@ func TestSDKConnectorTreatsTerminalDisconnectAsFatal(t *testing.T) {
 	}
 }
 
-// TestAckSessionTreatsEarlyDropAsTerminal pins the reconnect split: a socket
-// that dies within reconnectionGrace is not redialled in place (which could spin
-// forever on an unusable endpoint) — the session goes terminal so the
-// Supervisor rebuilds the channel with its own backoff.
+// TestAckSessionTreatsEarlyDropAsTerminal pins the reconnect split: a first
+// socket that dies inside startupGrace is not redialled in place — the session
+// goes terminal so the Supervisor rebuilds the channel with its own backoff.
 func TestAckSessionTreatsEarlyDropAsTerminal(t *testing.T) {
-	old := reconnectionGrace
-	reconnectionGrace = time.Hour
-	defer func() { reconnectionGrace = old }()
+	oldGrace := defaultStartupGrace
+	defaultStartupGrace = time.Hour
+	defer func() { defaultStartupGrace = oldGrace }()
 
 	transport := &fakeTransport{}
-	var callbacks websocket.TransportCallbacks
-	session := newAckSession(&fakeAllocator{}, nil, func(context.Context, []byte) error { return nil })
-	session.dialer = func(*http.Client) websocket.Dialer {
-		return websocket.DialerFunc(func(_ context.Context, _ string, _ websocket.DialOptions, cb websocket.TransportCallbacks) (websocket.Transport, error) {
-			callbacks = cb
-			return transport, nil
-		})
-	}
+	session := newTestSession(t, &fakeAllocator{}, func(context.Context, []byte) error { return nil }, transport)
 	if err := session.Connect(context.Background()); err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer func() { _ = session.Disconnect(context.Background()) }()
-	callbacks.OnClose()
-	if state := session.State(); state != websocket.StateDisconnected {
-		t.Fatalf("state = %v, want terminal Disconnected", state)
-	}
-}
-
-// TestAckSessionReconnectsAfterStableConnection pins the other side of the split:
-// a socket that survived the grace window is redialled in place, and the fresh
-// socket carries the next frame's ack.
-func TestAckSessionReconnectsAfterStableConnection(t *testing.T) {
-	oldGrace, oldInterval := reconnectionGrace, infoflowReconnectInterval
-	reconnectionGrace, infoflowReconnectInterval = 0, time.Millisecond
-	defer func() { reconnectionGrace, infoflowReconnectInterval = oldGrace, oldInterval }()
-
-	first, second := &fakeTransport{}, &fakeTransport{}
-	var firstCallbacks websocket.TransportCallbacks
-	dials := 0
-	session := newAckSession(&fakeAllocator{}, nil, func(context.Context, []byte) error { return nil })
-	session.dialer = func(*http.Client) websocket.Dialer {
-		return websocket.DialerFunc(func(_ context.Context, _ string, _ websocket.DialOptions, cb websocket.TransportCallbacks) (websocket.Transport, error) {
-			dials++
-			if dials == 1 {
-				firstCallbacks = cb
-				return first, nil
-			}
-			return second, nil
-		})
-	}
-	if err := session.Connect(context.Background()); err != nil {
-		t.Fatalf("connect: %v", err)
-	}
-	defer func() { _ = session.Disconnect(context.Background()) }()
-	firstCallbacks.OnClose()
-	deadline := time.Now().Add(5 * time.Second)
-	for session.State() != websocket.StateConnected || dials != 2 {
-		if time.Now().After(deadline) {
-			t.Fatalf("state = %v dials = %d, want a redialled session", session.State(), dials)
-		}
-		time.Sleep(time.Millisecond)
-	}
-	session.dispatch(context.Background(), eventFrame(t, 21, `{"a":5}`))
-	if seqs := second.ackSeqIDs(t); len(seqs) != 1 || seqs[0] != 21 {
-		t.Fatalf("acks on the fresh socket = %v, want seq 21", seqs)
-	}
-	if seqs := first.ackSeqIDs(t); len(seqs) != 0 {
-		t.Fatalf("acks on the dropped socket = %v", seqs)
-	}
+	transport.lose()
+	waitState(t, session, websocket.StateDisconnected)
 }
 
 // TestSDKConnectorFailsFatalOnConnectError: the Supervisor must see an error so
@@ -269,7 +215,6 @@ func TestSDKConnectorDeliversRawPayload(t *testing.T) {
 		t.Fatalf("raw payload = %s, want the frame payload", got[0])
 	}
 	for name, wire := range map[string][]byte{
-		"ack echo":      dataFrame(3, []byte(`{"ackSeqId":1}`), "event_ack"),
 		"empty payload": dataFrame(4, nil, "event"),
 		"not json":      dataFrame(5, []byte(`{`), "event"),
 		"malformed":     []byte("not a frame"),
@@ -287,6 +232,14 @@ func TestSDKConnectorDeliversRawPayload(t *testing.T) {
 	}
 	if _, ok := infoflowDataPayload(control); ok {
 		t.Fatal("control frames must not be delivered")
+	}
+	// Our own ack echo is a DATA frame, so it reaches handleFrame; that is the
+	// single place that filters it (pre-SDK loop behaviour).
+	if err := connector.handleFrame(context.Background(), dataFrame(3, []byte(`{"ackSeqId":1}`), "event_ack")); err != nil {
+		t.Fatalf("ack echo: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("ack echo was delivered: %q", got)
 	}
 }
 

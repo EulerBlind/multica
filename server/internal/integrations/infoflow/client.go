@@ -123,8 +123,11 @@ func IsMessageTooLong(err error) bool {
 type sdkClientFactory func(appKey, appSecret string) (*infosdk.Client, error)
 
 // Client is the adapter's handle on the InfoFlow Go SDK: one SDK client per
-// AppKey plus the SDK's shared token cache (the SDK owns fetching, caching and
-// refreshing app_access_token). It is safe for concurrent use.
+// AppKey, plus the adapter's own app_access_token cache used by sends and the
+// install-time probe. Group member listing still goes through the SDK client,
+// which keeps its own token manager (two caches, one token request extra worst
+// case — see N111 S4 rationale in implementation.html).
+// It is safe for concurrent use.
 type Client struct {
 	httpClient *http.Client
 	apiBase    string
@@ -229,10 +232,10 @@ func (c *Client) SendUserMessage(ctx context.Context, appKey, appSecret string, 
 	if resp.Data.InvalidUser != "" {
 		return "", fmt.Errorf("infoflow: 1:1 send rejected recipient %q", resp.Data.InvalidUser)
 	}
-	if resp.Data.MessageKey == nil {
-		return "", nil
-	}
-	return fmt.Sprint(resp.Data.MessageKey), nil
+	// Same three-shape compatibility as the group route (W6): a response that
+	// carries only messageid, only msgkey, or nests them under data.data all
+	// yield the id, and a missing id is an empty string rather than an error.
+	return messageIDFromRaw(raw), nil
 }
 
 // postAuthenticated posts one adapter-owned body with a cached app token and

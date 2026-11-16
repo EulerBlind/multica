@@ -16,7 +16,7 @@ import (
 // both routes, an explicit atall:false on the AT element), so the bodies are
 // assembled here, byte-for-byte like the pre-SDK buildSendBody/groupEnvelope,
 // and sent through the SDK transport (auth, retry-free POST, error typing).
-// sdk_wire_test.go pins the resulting JSON so a future change cannot alter it.
+// ws_ack_test.go pins the resulting JSON so a future change cannot alter it.
 
 // infosdkGroupSend is one group send in the adapter's wire shape.
 type infosdkGroupSend struct {
