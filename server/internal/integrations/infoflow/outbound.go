@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	infosdk "icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk"
 
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
@@ -254,9 +255,9 @@ func classifySendError(err error) string {
 	case errors.Is(err, ErrUnauthorized):
 		return "unauthorized"
 	default:
-		var apiErr *apiError
-		if errors.As(err, &apiErr) {
-			return fmt.Sprintf("api_errcode_%d", apiErr.Code)
+		var bizErr *infosdk.BusinessError
+		if errors.As(err, &bizErr) {
+			return "api_errcode_" + bizErr.Code
 		}
 		return "transport_or_unknown"
 	}

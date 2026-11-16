@@ -56,12 +56,12 @@ func TestSendChunkedSplitsOrdersAndMentionsOnce(t *testing.T) {
 	srv := newJSONServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth/app_access_token":
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_1","expire":7200}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_1","expire":7200}}`))
 		case "/robot/msg/groupmsgsend":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			sentBodies = append(sentBodies, body)
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"data":{"messageid":"m"}}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","data":{"messageid":12,"msgseqid":1,"ctime":1}}}`))
 		}
 	})
 	s := &sender{client: NewClient(srv.Client(), srv.URL), appKey: "k", appSecret: "s", agentID: "14534"}
@@ -122,11 +122,11 @@ func TestSendChunkedStopsOnFailure(t *testing.T) {
 	srv := newJSONServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth/app_access_token":
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_1","expire":7200}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_1","expire":7200}}`))
 		case "/robot/msg/groupmsgsend":
 			attempts++
 			if attempts == 1 {
-				_, _ = w.Write([]byte(`{"code":"ok","data":{"data":{"messageid":"m1"}}}`))
+				_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","data":{"messageid":12,"msgseqid":1,"ctime":1}}}`))
 				return
 			}
 			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":40061,"errmsg":"message text length exceed limit"}}`))
@@ -147,7 +147,7 @@ func TestClassifySendError(t *testing.T) {
 	srv := newJSONServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/auth/app_access_token" {
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_1","expire":7200}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_1","expire":7200}}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":40060,"errmsg":"message body length exceed limit"}}`))
@@ -196,7 +196,7 @@ func TestOutboundDeliversVisibleFallbackWhenSendFails(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/auth/app_access_token":
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_1","expire":7200}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_1","expire":7200}}`))
 		case "/robot/msg/groupmsgsend":
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -205,7 +205,7 @@ func TestOutboundDeliversVisibleFallbackWhenSendFails(t *testing.T) {
 				_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":40061,"errmsg":"message text length exceed limit"}}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"data":{"messageid":"fallback-1"}}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","data":{"messageid":13,"msgseqid":1,"ctime":1}}}`))
 		}
 	})
 	q := fakeOutboundQueries{delivery: db.ChannelTaskDelivery{

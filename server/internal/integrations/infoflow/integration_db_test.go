@@ -159,12 +159,12 @@ func infoflowTokenServer(t *testing.T) (*httptest.Server, *infoflowSendRecorder)
 	rec := &infoflowSendRecorder{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/app_access_token", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_test","expire":7200}}`))
+		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_test","expire":7200}}`))
 	})
 	send := func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		rec.record(r.URL.Path, string(body))
-		_, _ = w.Write([]byte(`{"code":"ok","data":{"messageid":"sent-1"}}`))
+		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","messageid":1,"msgkey":1}}`))
 	}
 	mux.HandleFunc("/robot/msg/groupmsgsend", send)
 	mux.HandleFunc("/app/message/send", send)
@@ -620,7 +620,7 @@ func TestInfoFlowDBGroupAddressingGate(t *testing.T) {
 		t.Helper()
 		raw := json.RawMessage(`{"agentid":"` + appID + `","eventtype":"` + eventType + `","groupid":"` + group +
 			`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + group +
-			`","totype":"GROUP","msgtype":"MIXED","messageid":"` + msgID + `"},"body":` + body + `}}`)
+			`","totype":"GROUP","msgtype":"MIXED","messageid":` + msgID + `},"body":` + body + `}}`)
 		msg, _, ok := inboundFromPayloadReason(raw, appID, botUserID)
 		if !ok {
 			t.Fatalf("adapter refused to normalize %s", msgID)
@@ -744,7 +744,7 @@ func TestInfoFlowDBDisplayNameGroupMentionIsIngested(t *testing.T) {
 	// carry the bot's real imId/name (agentId == app id).
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/app_access_token", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_test","expire":7200}}`))
+		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_test","expire":7200}}`))
 	})
 	mux.HandleFunc(pathGroupMemberList, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"code":"ok","data":{"agentInfoList":[` +
@@ -790,7 +790,7 @@ func TestInfoFlowDBDisplayNameGroupMentionIsIngested(t *testing.T) {
 	body := `[{"type":"AT","name":"` + botDisplayName + `"},{"type":"TEXT","content":"@bot hello"}]`
 	raw := json.RawMessage(`{"agentid":"` + appID + `","eventtype":"MESSAGE_RECEIVE","groupid":"` + groupID +
 		`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + groupID +
-		`","totype":"GROUP","msgtype":"MIXED","messageid":"` + msgID + `"},"body":` + body + `}}`)
+		`","totype":"GROUP","msgtype":"MIXED","messageid":` + msgID + `},"body":` + body + `}}`)
 
 	self := newIdentitySet(misconfiguredBotUserID, []string{botDisplayName})
 	if resolved, _ := groupResolver.lookup(ctx, groupID); len(resolved) > 0 {
@@ -903,7 +903,7 @@ func TestInfoFlowDBGroupPerSenderIsolationAndDirectedReply(t *testing.T) {
 		t.Helper()
 		raw := json.RawMessage(`{"agentid":"` + appID + `","eventtype":"MESSAGE_RECEIVE","groupid":"` + groupID +
 			`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + groupID +
-			`","totype":"GROUP","msgtype":"MIXED","messageid":"` + msgID + `"},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"@bot help"}]}}`)
+			`","totype":"GROUP","msgtype":"MIXED","messageid":` + msgID + `},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"@bot help"}]}}`)
 		msg, _, ok := inboundFromPayloadReason(raw, appID, botUserID)
 		if !ok {
 			t.Fatalf("adapter refused to normalize %s", msgID)
@@ -1062,9 +1062,9 @@ func TestInfoFlowDBGroupReplyChunksAndFallsBack(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/auth/app_access_token":
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_n48","expire":7200}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_n48","expire":7200}}`))
 		case pathGroupMemberList:
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"data":{"agentInfoList":[]}}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","data":{"agentInfoList":[]}}}`))
 		case pathSendGroup:
 			buf, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 			mu.Lock()
@@ -1075,7 +1075,7 @@ func TestInfoFlowDBGroupReplyChunksAndFallsBack(t *testing.T) {
 				_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":40061,"errmsg":"message text length exceed limit"}}`))
 				return
 			}
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"data":{"messageid":"m48"}}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","data":{"messageid":m48,"msgseqid":1,"ctime":1}}}`))
 		default:
 			_, _ = w.Write([]byte(`{"code":"ok","data":{}}`))
 		}
@@ -1348,8 +1348,8 @@ func TestInfoFlowDBChatTitleUsesAccountName(t *testing.T) {
 	sender := "v_liuchunqi01"
 	raw := json.RawMessage(`{"agentid":"` + appID + `","groupid":"` + groupID +
 		`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + groupID +
-		`","totype":"GROUP","msgtype":"TEXT","messageid":"n64-` + suffix +
-		`"},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"帮我看一下这段很长的问题"}]}}`)
+		`","totype":"GROUP","msgtype":"TEXT","messageid":n64-` + suffix +
+		`},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"帮我看一下这段很长的问题"}]}}`)
 	msg, ok := inboundFromPayload(raw, appID, botUserID)
 	if !ok {
 		t.Fatal("normalize")
@@ -1359,8 +1359,8 @@ func TestInfoFlowDBChatTitleUsesAccountName(t *testing.T) {
 	}
 	raw2 := json.RawMessage(`{"agentid":"` + appID + `","groupid":"` + groupID +
 		`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + groupID +
-		`","totype":"GROUP","msgtype":"TEXT","messageid":"n64b-` + suffix +
-		`"},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"第二条不该改标题"}]}}`)
+		`","totype":"GROUP","msgtype":"TEXT","messageid":n64b-` + suffix +
+		`},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"第二条不该改标题"}]}}`)
 	msg2, ok := inboundFromPayload(raw2, appID, botUserID)
 	if !ok {
 		t.Fatal("normalize 2")

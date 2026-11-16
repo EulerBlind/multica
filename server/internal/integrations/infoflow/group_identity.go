@@ -2,7 +2,7 @@ package infoflow
 
 import (
 	"context"
-	"strconv"
+	"encoding/json"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +21,6 @@ const (
 	groupIdentityTTL      = 10 * time.Minute
 	groupIdentityCacheMax = 64
 	groupIdentityTimeout  = 3 * time.Second
-	pathGroupMemberList   = "/robot/group/memberList"
 )
 
 type groupIdentityEntry struct {
@@ -106,11 +105,10 @@ func (r *groupIdentityResolver) evictLocked() {
 // fetch calls /robot/group/memberList and extracts the imId/name of the entry
 // whose agentId equals this installation's app id.
 func (r *groupIdentityResolver) fetch(ctx context.Context, groupID string) []string {
-	token, err := r.client.AccessToken(ctx, r.appKey, r.appSecret)
+	raw, err := r.client.GroupMemberListRaw(ctx, r.appKey, r.appSecret, groupID)
 	if err != nil {
 		return nil
 	}
-	body := map[string]any{"groupId": numericOrString(groupID), "recallType": 0}
 	var resp struct {
 		Data struct {
 			// The live gateway nests the payload one level deeper
@@ -121,7 +119,7 @@ func (r *groupIdentityResolver) fetch(ctx context.Context, groupID string) []str
 			} `json:"data"`
 		} `json:"data"`
 	}
-	if err := r.client.postJSON(ctx, pathGroupMemberList, token, body, &resp); err != nil {
+	if err := json.Unmarshal(raw, &resp); err != nil {
 		return nil
 	}
 	agents := resp.Data.AgentInfoList
@@ -181,13 +179,4 @@ type memberListAgent struct {
 	ImID    any `json:"imId"`
 	IMID    any `json:"imid"`
 	Name    any `json:"name"`
-}
-
-// numericOrString keeps a numeric group id numeric for the API body, mirroring
-// the send path.
-func numericOrString(s string) any {
-	if n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64); err == nil {
-		return n
-	}
-	return s
 }

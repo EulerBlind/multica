@@ -15,10 +15,12 @@ import (
 const memberListOK = `{"code":"ok","data":{"data":{"agentInfoList":[
   {"agentId":14534,"imId":4100104388,"name":"Multica"},
   {"agentId":99999,"imId":1234567890,"name":"other bot"}
-],"errcode":0,"errmsg":"ok"}}}`
+],"errcode":0,"errmsg":"ok","expire":7200}}}`
 
 // memberListFlatOK is the shallower alternate shape the parser also accepts.
-const memberListFlatOK = `{"code":"ok","data":{"agentInfoList":[
+// The SDK's group routes validate the nested errcode, so the live-looking
+// success marker has to be present in both shapes.
+const memberListFlatOK = `{"code":"ok","data":{"errcode":0,"errmsg":"ok","agentInfoList":[
   {"agentId":"14534","imId":"4100104388","name":"Multica"}
 ]}}`
 
@@ -28,7 +30,7 @@ func TestGroupIdentityResolverExtractsOwnTokens(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch req.URL.Path {
 		case "/auth/app_access_token":
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"tok"}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"tok","expire":7200}}`))
 		case pathGroupMemberList:
 			memberPath = req.URL.Path
 			authHeader = req.Header.Get("Authorization")
@@ -63,7 +65,7 @@ func TestGroupIdentityResolverCachesAndFailsClosed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if req.URL.Path == "/auth/app_access_token" {
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"tok"}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"tok","expire":7200}}`))
 			return
 		}
 		atomic.AddInt32(&calls, 1)
@@ -72,10 +74,10 @@ func TestGroupIdentityResolverCachesAndFailsClosed(t *testing.T) {
 	defer srv.Close()
 	resolver := newGroupIdentityResolver(NewClient(srv.Client(), srv.URL), "key", "secret", "14534")
 
-	if _, live := resolver.lookup(context.Background(), "g1"); !live {
+	if _, live := resolver.lookup(context.Background(), "987654321"); !live {
 		t.Fatal("first lookup should be live")
 	}
-	if tokens, live := resolver.lookup(context.Background(), "g1"); live || len(tokens) == 0 {
+	if tokens, live := resolver.lookup(context.Background(), "987654321"); live || len(tokens) == 0 {
 		t.Fatalf("second lookup should be cached, live=%v tokens=%v", live, tokens)
 	}
 	if got := atomic.LoadInt32(&calls); got != 1 {
@@ -86,8 +88,8 @@ func TestGroupIdentityResolverCachesAndFailsClosed(t *testing.T) {
 func TestGroupIdentityResolverLookupFailureFailsClosed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if req.URL.Path == "/app/access_token" {
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"tok"}}`))
+		if req.URL.Path == "/auth/app_access_token" {
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"tok","expire":7200}}`))
 			return
 		}
 		w.WriteHeader(http.StatusInternalServerError)
@@ -95,7 +97,7 @@ func TestGroupIdentityResolverLookupFailureFailsClosed(t *testing.T) {
 	defer srv.Close()
 	resolver := newGroupIdentityResolver(NewClient(srv.Client(), srv.URL), "key", "secret", "14534")
 
-	if tokens, _ := resolver.lookup(context.Background(), "g1"); len(tokens) != 0 {
+	if tokens, _ := resolver.lookup(context.Background(), "987654321"); len(tokens) != 0 {
 		t.Fatalf("failed lookup must yield no tokens, got %v", tokens)
 	}
 	// An empty group id / agent id never hits the network.
@@ -113,14 +115,14 @@ func TestGroupIdentityResolverAcceptsBothEnvelopeShapes(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				if req.URL.Path == "/auth/app_access_token" {
-					_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"tok"}}`))
+					_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"tok","expire":7200}}`))
 					return
 				}
 				_, _ = w.Write([]byte(body))
 			}))
 			defer srv.Close()
 			resolver := newGroupIdentityResolver(NewClient(srv.Client(), srv.URL), "key", "secret", "14534")
-			tokens, _ := resolver.lookup(context.Background(), "g1")
+			tokens, _ := resolver.lookup(context.Background(), "987654321")
 			if !containsToken(tokens, "4100104388") || !containsToken(tokens, "Multica") {
 				t.Fatalf("tokens = %v, want [4100104388 Multica]", tokens)
 			}

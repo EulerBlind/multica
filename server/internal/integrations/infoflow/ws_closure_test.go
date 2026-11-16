@@ -3,6 +3,7 @@ package infoflow
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,125 +11,200 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
+	infosdk "icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk"
+	"icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk/bot/events"
+	"icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk/bot/websocket"
 )
 
-// fakeWSConn is an in-memory peer used to drive the connector without a real
-// InfoFlow gateway. The server-side frame is written by the test; the
-// connector's replies (event_ack / pong) are captured for assertions.
-type fakeWSConn struct {
+// fakeInfoflowSession is an in-memory SDK WebSocket session. It records the
+// lifecycle calls the connector makes.
+type fakeInfoflowSession struct {
 	mu      sync.Mutex
-	reads   [][]byte
-	written [][]byte
+	state   websocket.State
+	connect int
+	disconn int
+	wait    int
+
+	onConnect  func()
+	connectErr error
 }
 
-func (f *fakeWSConn) ReadMessage() (int, []byte, error) {
+func (f *fakeInfoflowSession) Connect(ctx context.Context) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.reads) == 0 {
-		return 0, nil, context.Canceled
+	f.connect++
+	f.state = websocket.StateConnected
+	hook := f.onConnect
+	err := f.connectErr
+	f.mu.Unlock()
+	if err != nil {
+		f.mu.Lock()
+		f.state = websocket.StateDisconnected
+		f.mu.Unlock()
+		return err
 	}
-	next := f.reads[0]
-	f.reads = f.reads[1:]
-	return websocket.BinaryMessage, next, nil
-}
-
-func (f *fakeWSConn) WriteMessage(_ int, data []byte) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.written = append(f.written, append([]byte(nil), data...))
+	if hook != nil {
+		hook()
+	}
 	return nil
 }
 
-func (f *fakeWSConn) SetReadDeadline(time.Time) error  { return nil }
-func (f *fakeWSConn) SetWriteDeadline(time.Time) error { return nil }
-func (f *fakeWSConn) Close() error                     { return nil }
+func (f *fakeInfoflowSession) WaitRegistration(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.wait++
+	return nil
+}
 
-type fakeDialer struct{ conn *fakeWSConn }
+func (f *fakeInfoflowSession) Disconnect(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.disconn++
+	f.state = websocket.StateDisconnected
+	return nil
+}
 
-func (d fakeDialer) dial(context.Context, string) (wsConn, error) { return d.conn, nil }
+func (f *fakeInfoflowSession) State() websocket.State {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.state
+}
 
-// TestWSProtocolClosureFakePeer drives one inbound frame through the connector
-// exactly as a real gateway would, and asserts the adapter (a) normalizes the
-// payload and (b) ACKs the event with an event_ack frame. This is the protocol
-// layer closure the N3 v2 plan requires when D1 blocks a real InfoFlow peer.
-func TestWSProtocolClosureFakePeer(t *testing.T) {
-	payload := json.RawMessage(`{"FromUserId":"u1","FromUserName":"alice","Content":"hello","MsgId":"m1","MsgType":"text"}`)
-	frameBytes, err := marshalFrame(Frame{SeqID: 9, LogID: "log-9", Method: FrameData, Payload: payload})
+// sdkClientAt builds a real SDK client pointed at a fake gateway.
+func sdkClientAt(t *testing.T, srv *httptest.Server, appKey, appSecret string) *infosdk.Client {
+	t.Helper()
+	client, err := infosdk.NewClient(infosdk.Config{AppKey: appKey, AppSecret: appSecret, BaseURL: srv.URL, HTTPClient: srv.Client()})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("sdk client: %v", err)
 	}
-	conn := &fakeWSConn{reads: [][]byte{frameBytes}}
-	var got channel.InboundMessage
+	return client
+}
+
+// TestSDKConnectorSessionLifecycle pins the transport contract of the
+// migration: the connector connects once, waits for registration, keeps the run
+// alive until the context is cancelled, then disconnects cleanly with a nil
+// error (the Supervisor owns the rebuild, not the channel run).
+func TestSDKConnectorSessionLifecycle(t *testing.T) {
+	session := &fakeInfoflowSession{}
+	ctx, cancel := context.WithCancel(context.Background())
+	session.onConnect = cancel
 	connector := &wsConnector{
-		open:   func(context.Context) (string, error) { return "ws://fake", nil },
-		dialer: fakeDialer{conn: conn},
-		onFrame: func(_ context.Context, frame Frame) error {
-			msg, ok := inboundFromPayload(frame.Payload, "14534", "bot")
-			if !ok {
-				t.Fatal("expected normalized inbound message")
-			}
-			got = msg
-			return nil
-		},
+		appKey:    "k",
+		appSecret: "s",
+		newSDK:    func(string, string) (*infosdk.Client, error) { return nil, nil },
+		session:   func(context.Context) (infoflowSession, error) { return session, nil },
+		onEvent:   func(context.Context, []byte) error { return nil },
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	_ = connector.run(ctx)
-	if got.Source.SenderID != "u1" || strings.TrimSpace(got.Text) != "hello" {
-		t.Fatalf("unexpected inbound: %+v", got)
+	if err := connector.run(ctx); err != nil {
+		t.Fatalf("run after cancellation must return nil, got %v", err)
 	}
-	conn.mu.Lock()
-	defer conn.mu.Unlock()
-	if len(conn.written) == 0 {
-		t.Fatal("expected an event_ack write")
-	}
-	ack, err := unmarshalFrame(conn.written[len(conn.written)-1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ack.Method != FrameData || headerValue(ack.Headers, "type") != "event_ack" {
-		t.Fatalf("expected event_ack frame, got %+v", ack)
+	if session.connect != 1 || session.wait != 1 || session.disconn != 1 {
+		t.Fatalf("lifecycle calls: connect=%d wait=%d disconnect=%d", session.connect, session.wait, session.disconn)
 	}
 }
 
-// TestWSEndpointFetchAndPermissionClassification covers the two-phase endpoint
-// fetch against a fake HTTP gateway and the 40000 classification for the
-// single-chat send API.
-func TestWSEndpointFetchAndPermissionClassification(t *testing.T) {
+// TestSDKConnectorTreatsTerminalDisconnectAsFatal: once the SDK gives up on its
+// own reconnect budget, the run must end with an error so the Supervisor
+// rebuilds the connection.
+func TestSDKConnectorTreatsTerminalDisconnectAsFatal(t *testing.T) {
+	session := &fakeInfoflowSession{}
+	session.onConnect = func() {
+		session.mu.Lock()
+		session.state = websocket.StateDisconnected
+		session.mu.Unlock()
+	}
+	connector := &wsConnector{
+		appKey:    "k",
+		appSecret: "s",
+		newSDK:    func(string, string) (*infosdk.Client, error) { return nil, nil },
+		session:   func(context.Context) (infoflowSession, error) { return session, nil },
+		onEvent:   func(context.Context, []byte) error { return nil },
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := connector.run(ctx); err == nil || !strings.Contains(err.Error(), "disconnected after reconnects") {
+		t.Fatalf("err = %v, want a fatal disconnect error", err)
+	}
+}
+
+// TestSDKConnectorFailsFatalOnConnectError: the Supervisor must see an error so
+// it backs off and rebuilds the channel instead of the channel spinning.
+func TestSDKConnectorFailsFatalOnConnectError(t *testing.T) {
+	session := &fakeInfoflowSession{connectErr: errors.New("InfoFlow WebSocket connect failed (authentication)")}
+	connector := &wsConnector{
+		appKey:    "k",
+		appSecret: "s",
+		newSDK:    func(string, string) (*infosdk.Client, error) { return nil, nil },
+		session:   func(context.Context) (infoflowSession, error) { return session, nil },
+		onEvent:   func(context.Context, []byte) error { return nil },
+	}
+	if err := connector.run(context.Background()); err == nil || !strings.Contains(err.Error(), "connect failed") {
+		t.Fatalf("err = %v, want a fatal connect error", err)
+	}
+}
+
+// TestSDKConnectorFailsFatallyOnUnreachableGateway exercises the connector
+// against the real SDK session when the endpoint gateway cannot be reached: the
+// Supervisor must get an error (so it backs off and rebuilds), and the run must
+// not block waiting for events.
+func TestSDKConnectorFailsFatallyOnUnreachableGateway(t *testing.T) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/open/ws/endpoint", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":0,"msg":"success","data":{"url":"ws://example/ws?connection_id=x","client_config":{"ping_interval":60}}}`))
-	})
-	mux.HandleFunc("/app/message/send", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":40000,"errmsg":"Api not allowed"}}`))
-	})
-	mux.HandleFunc("/robot/msg/groupmsgsend", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":40001,"errmsg":"group not follow"}}`))
-	})
 	mux.HandleFunc("/auth/app_access_token", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_test","expire":7200}}`))
+		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at","expire":7200}}`))
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	url, err := fetchWSEndpoint(context.Background(), srv.Client(), srv.URL, "key", "secret")
-	if err != nil || !strings.Contains(url, "connection_id=x") {
-		t.Fatalf("endpoint fetch: url=%q err=%v", url, err)
+	connector := &wsConnector{
+		httpClient: srv.Client(),
+		appKey:     "key",
+		appSecret:  "secret",
+		newSDK: func(appKey, appSecret string) (*infosdk.Client, error) {
+			return infosdk.NewClient(infosdk.Config{AppKey: appKey, AppSecret: appSecret, BaseURL: srv.URL, HTTPClient: srv.Client()})
+		},
+		onEvent: func(context.Context, []byte) error { return nil },
 	}
-	client := NewClient(srv.Client(), srv.URL)
-	_, p2pErr := (&sender{client: client, appKey: "key", appSecret: "secret", agentID: "14534"}).
-		sendText(context.Background(), infoflowSendTarget{ChatType: "p2p", ChatID: "u1", SenderID: "u1"}, "hi")
-	if !IsPermissionNotGranted(p2pErr) {
-		t.Fatalf("expected permission classification, got %v", p2pErr)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	failingGateway := strings.TrimPrefix(srv.URL, "http://")
+	err := connector.runWithGateway(ctx, failingGateway)
+	if err == nil || !strings.Contains(err.Error(), "connect failed") {
+		t.Fatalf("err = %v, want a fatal connect error", err)
 	}
-	_, groupErr := (&sender{client: client, appKey: "key", appSecret: "secret", agentID: "14534"}).
-		sendText(context.Background(), infoflowSendTarget{ChatType: "group", ChatID: "123"}, "hi")
-	if groupErr == nil || IsPermissionNotGranted(groupErr) {
-		t.Fatalf("expected group business error, got %v", groupErr)
+}
+
+// TestSDKConnectorDeliversRawPayload pins that the SDK dispatcher handler the
+// connector registers forwards the raw event bytes unchanged and drops empty
+// payloads.
+func TestSDKConnectorDeliversRawPayload(t *testing.T) {
+	connector := &wsConnector{appKey: "k", appSecret: "s", newSDK: func(string, string) (*infosdk.Client, error) { return nil, nil }}
+	var got []byte
+	connector.onEvent = func(_ context.Context, raw []byte) error {
+		got = append([]byte(nil), raw...)
+		return nil
 	}
-	if !strings.Contains(groupErr.Error(), "group not follow") {
-		t.Fatalf("expected group error message, got %v", groupErr)
+	handler := connector.eventHandler(nil)
+	payload := []byte(`{"Content":"hello"}`)
+	if err := handler(context.Background(), events.NewEvent("group.text", nil, payload)); err != nil {
+		t.Fatalf("handler: %v", err)
+	}
+	if string(got) != string(payload) {
+		t.Fatalf("raw payload = %s, want %s", got, payload)
+	}
+	if err := handler(context.Background(), events.NewEvent("group.text", nil, nil)); err != nil {
+		t.Fatalf("empty payload must be dropped, got %v", err)
+	}
+}
+
+// TestInboundFromSDKRawPayload pins the Raw contract: the adapter normalizes the
+// exact SDK raw payload and stamps the owning installation's app id.
+func TestInboundFromSDKRawPayload(t *testing.T) {
+	raw := json.RawMessage(`{"FromUserId":"u1","Content":"hi","MsgId":"m1"}`)
+	msg, ok := inboundFromPayload(raw, "14534", "")
+	if !ok {
+		t.Fatal("expected normalized inbound message")
+	}
+	if msg.Source.ChatType != channel.ChatTypeP2P || msg.Source.SenderID != "u1" {
+		t.Fatalf("unexpected source: %+v", msg.Source)
 	}
 }

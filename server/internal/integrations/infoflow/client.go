@@ -1,18 +1,23 @@
 package infoflow
 
 import (
-	"bytes"
 	"context"
-	"crypto/md5"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
-	"time"
+
+	infosdk "icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk"
+)
+
+// InfoFlow robot send paths, kept as named constants because the tests and
+// operational logs refer to them by route.
+const (
+	pathSendGroup       = "/robot/msg/groupmsgsend"
+	pathSendSingle      = "/app/message/send"
+	pathGroupMemberList = "/robot/group/memberList"
 )
 
 // defaultAPIBase is the InfoFlow OpenAPI host. The mainland cloud is the only
@@ -21,7 +26,7 @@ import (
 const defaultAPIBase = "https://api.im.baidu.com/api/v1"
 
 // defaultWSGateway is the InfoFlow WebSocket gateway used for the two-phase
-// endpoint fetch.
+// endpoint fetch. The SDK reads the same default.
 const defaultWSGateway = "infoflow-open-gateway.baidu.com"
 
 // InfoFlow business error codes the adapter classifies. They arrive inside a
@@ -52,7 +57,7 @@ const (
 var ErrPermissionNotGranted = errors.New("infoflow: application permission not granted")
 
 // ErrUnauthorized is returned on HTTP 401 so the outbound sender can drop the
-// cached access token and retry once with a fresh one.
+// SDK's cached access token and retry once with a fresh one.
 var ErrUnauthorized = errors.New("infoflow: unauthorized (access token expired or invalid)")
 
 // ErrMessageTooLong marks a business rejection caused by an oversized message
@@ -61,82 +66,71 @@ var ErrUnauthorized = errors.New("infoflow: unauthorized (access token expired o
 // undeliverable silently.
 var ErrMessageTooLong = errors.New("infoflow: message exceeds the platform length limit")
 
-// apiError preserves InfoFlow's machine-readable errcode so callers can
-// distinguish an actionable permission problem from a transient failure.
-type apiError struct {
-	Path       string
-	StatusCode int
-	Code       int
-	Message    string
-}
-
-func (e *apiError) Error() string {
-	if e.Message != "" {
-		return fmt.Sprintf("infoflow: %s: errcode=%d message=%q", e.Path, e.Code, e.Message)
+// classifySDKError maps the SDK's typed errors onto the sentinels the outbound
+// path already understands (*BusinessError codes for permission/length, 401 for
+// a token that the SDK could not refresh). The original error stays wrapped so
+// messages and %w chains are preserved.
+func classifySDKError(err error) error {
+	if err == nil {
+		return nil
 	}
-	return fmt.Sprintf("infoflow: %s: http %d", e.Path, e.StatusCode)
+	var httpErr *infosdk.HTTPError
+	if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("%w: %v", ErrUnauthorized, err)
+	}
+	var bizErr *infosdk.BusinessError
+	if errors.As(err, &bizErr) {
+		code, convErr := strconv.Atoi(strings.TrimSpace(bizErr.Code))
+		if convErr == nil {
+			switch code {
+			case errCodeAPINotAllowed:
+				// 40000 covers several distinct business failures. Only the
+				// explicit "Api not allowed" text means the application lacks
+				// the permission; "lack param" is a request-shape bug.
+				if bizErr.Message == "Api not allowed" {
+					return fmt.Errorf("%w: %v", ErrPermissionNotGranted, err)
+				}
+			case errCodeBodyTooLong, errCodeTextTooLong:
+				return fmt.Errorf("%w: %v", ErrMessageTooLong, err)
+			}
+		}
+	}
+	return err
 }
 
 // IsPermissionNotGranted reports whether err is (or wraps) a missing-API
 // permission failure, so the outbound path can classify it as "permission not
 // opened" instead of a crash or a retry storm.
 func IsPermissionNotGranted(err error) bool {
-	if errors.Is(err, ErrPermissionNotGranted) {
-		return true
-	}
-	var apiErr *apiError
-	if errors.As(err, &apiErr) {
-		// 40000 covers several distinct business failures. Only the explicit
-		// "Api not allowed" text means the application lacks the permission;
-		// "lack param" is a request-shape bug and must stay a plain API error.
-		return apiErr.Code == errCodeAPINotAllowed && apiErr.Message == "Api not allowed"
-	}
-	return false
+	return errors.Is(err, ErrPermissionNotGranted)
 }
 
 // IsMessageTooLong reports whether err is (or wraps) a length rejection, so the
 // outbound path can name the cause instead of hiding it behind a generic error.
 func IsMessageTooLong(err error) bool {
-	if errors.Is(err, ErrMessageTooLong) {
-		return true
-	}
-	var apiErr *apiError
-	if errors.As(err, &apiErr) {
-		return apiErr.Code == errCodeBodyTooLong || apiErr.Code == errCodeTextTooLong
-	}
-	return false
+	return errors.Is(err, ErrMessageTooLong)
 }
 
-// accessTokenResponse is the success shape of /auth/app_access_token.
-type accessTokenResponse struct {
-	Code string `json:"code"`
-	Data struct {
-		AppAccessToken string `json:"app_access_token"`
-		Expire         int64  `json:"expire"`
-	} `json:"data"`
-	Message string `json:"message"`
-}
+// sdkClientFactory builds an SDK client for one (AppKey, AppSecret) pair. It is
+// a field so tests can inject a client pointed at a fake gateway.
+type sdkClientFactory func(appKey, appSecret string) (*infosdk.Client, error)
 
-// businessEnvelope is the shared {code, data:{errcode, errmsg}} shape the
-// InfoFlow robot APIs return for business-level failures inside HTTP 200.
-type businessEnvelope struct {
-	Code string          `json:"code"`
-	Data json.RawMessage `json:"data"`
-}
-
-// Client owns the HTTP transport plus a per-AppKey access-token cache shared by
-// the install validator and the outbound sender. It is safe for concurrent use.
+// Client is the adapter's handle on the InfoFlow Go SDK: one SDK client per
+// AppKey plus the SDK's shared token cache (the SDK owns fetching, caching and
+// refreshing app_access_token). It is safe for concurrent use.
 type Client struct {
 	httpClient *http.Client
 	apiBase    string
+	gateway    string
 
-	mu     sync.Mutex
-	tokens map[string]cachedToken
-}
+	newSDK sdkClientFactory
+	// validationProbeUser is a synthetic recipient for the install-time
+	// credential check; the SDK rejects it locally, so only the token request
+	// leaves the process.
+	validationProbeUser string
 
-type cachedToken struct {
-	token     string
-	expiresAt time.Time
+	mu      sync.Mutex
+	clients map[string]*infosdk.Client
 }
 
 // NewClient builds a Client. A nil httpClient uses http.DefaultClient; an empty
@@ -148,160 +142,126 @@ func NewClient(httpClient *http.Client, baseURL string) *Client {
 	if baseURL == "" {
 		baseURL = defaultAPIBase
 	}
+	baseURL = strings.TrimRight(baseURL, "/")
 	return &Client{
 		httpClient: httpClient,
-		apiBase:    strings.TrimRight(baseURL, "/"),
-		tokens:     make(map[string]cachedToken),
+		apiBase:    baseURL,
+		gateway:    defaultWSGateway,
+		newSDK: func(appKey, appSecret string) (*infosdk.Client, error) {
+			return infosdk.NewClient(infosdk.Config{
+				AppKey:     appKey,
+				AppSecret:  appSecret,
+				BaseURL:    baseURL,
+				HTTPClient: httpClient,
+			})
+		},
+		clients:             make(map[string]*infosdk.Client),
+		validationProbeUser: "",
 	}
 }
 
-// AccessToken mints (or returns a cached) app_access_token for appKey. The
-// request body is {app_key, app_secret: md5hex(appSecret)}; the response
-// carries the token and its lifetime in seconds.
-func (c *Client) AccessToken(ctx context.Context, appKey, appSecret string) (string, error) {
+// sdk returns the cached SDK client for the credentials, building it on first
+// use. The SDK validates non-empty credentials itself.
+func (c *Client) sdk(appKey, appSecret string) (*infosdk.Client, error) {
 	if appKey == "" || appSecret == "" {
-		return "", errors.New("infoflow: app key and secret are required")
+		return nil, errors.New("infoflow: app key and secret are required")
 	}
-	if token, ok := c.cached(appKey); ok {
-		return token, nil
-	}
-	sum := md5.Sum([]byte(appSecret))
-	body, err := json.Marshal(map[string]string{
-		"app_key":    appKey,
-		"app_secret": hex.EncodeToString(sum[:]),
-	})
-	if err != nil {
-		return "", fmt.Errorf("infoflow: marshal token request: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiBase+"/auth/app_access_token", bytes.NewReader(body))
-	if err != nil {
-		return "", fmt.Errorf("infoflow: build token request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("infoflow: token request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", fmt.Errorf("infoflow: read token response: %w", err)
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		return "", ErrUnauthorized
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &apiError{Path: "/auth/app_access_token", StatusCode: resp.StatusCode}
-	}
-	var parsed accessTokenResponse
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", fmt.Errorf("infoflow: decode token response: %w", err)
-	}
-	if parsed.Data.AppAccessToken == "" {
-		return "", fmt.Errorf("infoflow: token response missing app_access_token (code=%q message=%q)", parsed.Code, parsed.Message)
-	}
-	ttl := time.Duration(parsed.Data.Expire) * time.Second
-	if ttl <= 0 {
-		ttl = time.Hour
-	}
-	// Refresh early so a long send never races the expiry boundary.
-	c.store(appKey, parsed.Data.AppAccessToken, time.Now().Add(ttl-time.Minute))
-	return parsed.Data.AppAccessToken, nil
-}
-
-// Invalidate drops the cached token for appKey after a 401.
-func (c *Client) Invalidate(appKey string) {
-	c.mu.Lock()
-	delete(c.tokens, appKey)
-	c.mu.Unlock()
-}
-
-func (c *Client) cached(appKey string) (string, bool) {
+	key := appKey + "\x00" + appSecret
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	entry, ok := c.tokens[appKey]
-	if !ok || time.Now().After(entry.expiresAt) {
-		return "", false
+	if client, ok := c.clients[key]; ok {
+		return client, nil
 	}
-	return entry.token, true
+	client, err := c.newSDK(appKey, appSecret)
+	if err != nil {
+		return nil, fmt.Errorf("infoflow: build sdk client: %w", err)
+	}
+	c.clients[key] = client
+	return client, nil
 }
 
-func (c *Client) store(appKey, token string, expiresAt time.Time) {
-	c.mu.Lock()
-	c.tokens[appKey] = cachedToken{token: token, expiresAt: expiresAt}
-	c.mu.Unlock()
+// SendGroupMessage posts one group message through the SDK and returns the
+// platform message id as the adapter's string form.
+func (c *Client) SendGroupMessage(ctx context.Context, appKey, appSecret string, req infosdkGroupSend) (string, error) {
+	client, err := c.sdk(appKey, appSecret)
+	if err != nil {
+		return "", err
+	}
+	result, err := client.Bot.IM.Message.SendGroupMessage(ctx, req.request())
+	if err != nil {
+		return "", classifySDKError(err)
+	}
+	if result.MessageID == 0 {
+		return "", nil
+	}
+	return strconv.FormatInt(result.MessageID, 10), nil
 }
 
-// postJSON posts body to path with the Bearer- auth header and decodes the
-// response into out. Business-level errcode values inside HTTP 200 are turned
-// into *apiError so callers never mistake a permission failure for success.
-func (c *Client) postJSON(ctx context.Context, path, token string, body any, out any) error {
-	payload, err := json.Marshal(body)
+// SendUserMessage posts one single-chat message through the SDK and returns the
+// platform message key as the adapter's string form.
+func (c *Client) SendUserMessage(ctx context.Context, appKey, appSecret string, req infosdkUserSend) (string, error) {
+	client, err := c.sdk(appKey, appSecret)
 	if err != nil {
-		return fmt.Errorf("infoflow: marshal %s request: %w", path, err)
+		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.apiBase+path, bytes.NewReader(payload))
+	result, err := client.Bot.IM.Message.SendUserMessage(ctx, req.request())
 	if err != nil {
-		return fmt.Errorf("infoflow: build %s request: %w", path, err)
+		return "", classifySDKError(err)
 	}
-	req.Header.Set("Content-Type", "application/json; charset=utf-8")
-	req.Header.Set("Authorization", "Bearer-"+token)
+	if result.InvalidUser != "" {
+		return "", fmt.Errorf("infoflow: 1:1 send rejected recipient %q", result.InvalidUser)
+	}
+	if result.MessageKey == 0 {
+		return "", nil
+	}
+	return strconv.FormatInt(result.MessageKey, 10), nil
+}
 
-	resp, err := c.httpClient.Do(req)
+// GroupMemberListRaw posts /robot/group/memberList through the SDK transport
+// and returns the raw response envelope for the group-identity resolver.
+func (c *Client) GroupMemberListRaw(ctx context.Context, appKey, appSecret, groupID string) ([]byte, error) {
+	client, err := c.sdk(appKey, appSecret)
 	if err != nil {
-		return fmt.Errorf("infoflow: %s request: %w", path, err)
+		return nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	result, err := client.Bot.IM.Group.Members(ctx, infosdkGroupMembers{GroupID: groupID}.request())
 	if err != nil {
-		return fmt.Errorf("infoflow: read %s response: %w", path, err)
+		return nil, classifySDKError(err)
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		return ErrUnauthorized
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &apiError{Path: path, StatusCode: resp.StatusCode}
-	}
+	return result.RawJSON(), nil
+}
 
-	var envelope businessEnvelope
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return fmt.Errorf("infoflow: decode %s response: %w", path, err)
-	}
-	if err := decodeBusinessError(path, envelope); err != nil {
+// ValidateCredentials proves an AppKey/AppSecret pair through the SDK by
+// fetching one access token. It is the install-time check, so an auth failure
+// keeps the ErrCredentialValidation classification the install service relies
+// on. The token lands in the SDK's cache and the first send reuses it.
+func (c *Client) ValidateCredentials(ctx context.Context, appKey, appSecret string) error {
+	client, err := c.sdk(appKey, appSecret)
+	if err != nil {
 		return err
 	}
-	if out != nil {
-		if err := json.Unmarshal(raw, out); err != nil {
-			return fmt.Errorf("infoflow: decode %s payload: %w", path, err)
+	// The probe is validated locally by the SDK (blank recipient ⇒ ConfigError
+	// before any HTTP call), so the only call it can make is the app token
+	// request. Whatever that returns, a token was minted: an AuthError is the
+	// only outcome that proves the credentials were rejected.
+	if _, err := client.Bot.IM.Message.SendToUser(ctx, c.validationProbeUser, ""); err != nil {
+		var authErr *infosdk.AuthError
+		if errors.As(err, &authErr) {
+			return fmt.Errorf("%w: %v", ErrCredentialValidation, authErr)
 		}
 	}
 	return nil
 }
 
-// decodeBusinessError inspects the nested data.errcode the InfoFlow robot APIs
-// return for business failures (the top-level code stays "ok").
-func decodeBusinessError(path string, envelope businessEnvelope) error {
-	if len(envelope.Data) == 0 {
-		return nil
+// Invalidate drops the SDK client for appKey so the next call re-authenticates
+// from scratch. It is the adapter's escape hatch after a 401 the SDK could not
+// refresh.
+func (c *Client) Invalidate(appKey string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key := range c.clients {
+		if strings.HasPrefix(key, appKey+"\x00") {
+			delete(c.clients, key)
+		}
 	}
-	var inner struct {
-		Errcode int    `json:"errcode"`
-		Errmsg  string `json:"errmsg"`
-	}
-	if err := json.Unmarshal(envelope.Data, &inner); err != nil {
-		// Not the {errcode,errmsg} shape: a success payload, not an error.
-		return nil
-	}
-	if inner.Errcode == 0 {
-		return nil
-	}
-	err := &apiError{Path: path, StatusCode: http.StatusOK, Code: inner.Errcode, Message: inner.Errmsg}
-	if inner.Errcode == errCodeAPINotAllowed && inner.Errmsg == "Api not allowed" {
-		return fmt.Errorf("%w: %v", ErrPermissionNotGranted, err)
-	}
-	if inner.Errcode == errCodeBodyTooLong || inner.Errcode == errCodeTextTooLong {
-		return fmt.Errorf("%w: %v", ErrMessageTooLong, err)
-	}
-	return err
 }

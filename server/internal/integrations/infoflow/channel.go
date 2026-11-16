@@ -67,9 +67,16 @@ func (c *infoflowChannel) SendToTarget(ctx context.Context, target infoflowSendT
 	return channel.SendResult{MessageID: msgID}, nil
 }
 
-// Connect starts the InfoFlow two-phase WS connection and blocks until ctx is
-// cancelled or the socket ends.
+// Connect starts ONE InfoFlow long connection through the SDK and blocks until
+// ctx is cancelled. The SDK owns the wire protocol (endpoint fetch, frames,
+// heartbeat, ACK) and in-session reconnect; engine.Supervisor owns the channel
+// lifecycle and rebuilds it after a fatal failure or a lease loss.
 func (c *infoflowChannel) Connect(ctx context.Context) error {
+	return c.connect(ctx, nil)
+}
+
+// connect runs the channel with an optional injected SDK session (tests only).
+func (c *infoflowChannel) connect(ctx context.Context, session sessionFactory) error {
 	if c.handler == nil {
 		return errors.New("infoflow: inbound handler not configured")
 	}
@@ -78,45 +85,52 @@ func (c *infoflowChannel) Connect(ctx context.Context) error {
 	}
 	conn := &wsConnector{
 		httpClient: c.client.httpClient,
+		gateway:    c.client.gateway,
 		appKey:     c.appKey,
 		appSecret:  c.appSecret,
+		newSDK:     c.client.newSDK,
+		appID:      c.appID,
 		logger:     c.logger,
-		onFrame: func(ctx context.Context, frame Frame) error {
-			raw, err := parseFramePayload(frame)
-			if err != nil {
-				c.logger.InfoContext(ctx, "infoflow: dropped non-payload frame", "error", err)
-				return nil
-			}
-			// Enrich the self-identity set with the group-scoped identity before
-			// normalization: InfoFlow's group AT element usually carries only
-			// the robot's DISPLAY NAME, which the configured id cannot match.
-			// Extra tokens are harmless for p2p (mention checking is skipped).
-			self := newIdentitySet(c.botUserID, c.botMentionNames)
-			if groupID := groupIDFromRaw(raw); groupID != "" && c.groupIdentity != nil {
-				if tokens, _ := c.groupIdentity.lookup(ctx, groupID); len(tokens) > 0 {
-					self = self.withResolved(tokens)
-				}
-			}
-			msg, dropReason, ok := inboundFromPayloadReasonWithIdentity(raw, c.appID, self)
-			if !ok {
-				// The payload could not even be turned into a message (missing
-				// sender/content/group id, or malformed). Name the reason so a
-				// silent "the bot ignores me" report is traceable. Messages that
-				// DO normalize — including group messages not addressed to the
-				// bot — are routed on purpose: the engine owns that drop, so it
-				// records the audit row and runs the dedup gate.
-				c.logger.InfoContext(ctx, "infoflow: frame could not be normalized",
-					"drop_reason", dropReason,
-					"installation_id", c.appID,
-					"bot_user_id_configured", c.botUserID != "",
-					"hint", "check bot_user_id and the robot's message-receive configuration",
-				)
-				return nil
-			}
-			return c.handler(ctx, msg)
-		},
+		session:    session,
+		onEvent:    c.handleInboundEvent,
 	}
 	return conn.run(ctx)
+}
+
+// handleInboundEvent normalizes one raw SDK event and hands it to the engine.
+func (c *infoflowChannel) handleInboundEvent(ctx context.Context, event []byte) error {
+	raw, err := parseFramePayload(event)
+	if err != nil {
+		c.logger.InfoContext(ctx, "infoflow: dropped non-payload event", "error", err)
+		return nil
+	}
+	// Enrich the self-identity set with the group-scoped identity before
+	// normalization: InfoFlow's group AT element usually carries only the
+	// robot's DISPLAY NAME, which the configured id cannot match. Extra tokens
+	// are harmless for p2p (mention checking is skipped).
+	self := newIdentitySet(c.botUserID, c.botMentionNames)
+	if groupID := groupIDFromRaw(raw); groupID != "" && c.groupIdentity != nil {
+		if tokens, _ := c.groupIdentity.lookup(ctx, groupID); len(tokens) > 0 {
+			self = self.withResolved(tokens)
+		}
+	}
+	msg, dropReason, ok := inboundFromPayloadReasonWithIdentity(raw, c.appID, self)
+	if !ok {
+		// The payload could not even be turned into a message (missing
+		// sender/content/group id, or malformed). Name the reason so a silent
+		// "the bot ignores me" report is traceable. Messages that DO normalize —
+		// including group messages not addressed to the bot — are routed on
+		// purpose: the engine owns that drop, so it records the audit row and
+		// runs the dedup gate.
+		c.logger.InfoContext(ctx, "infoflow: event could not be normalized",
+			"drop_reason", dropReason,
+			"installation_id", c.appID,
+			"bot_user_id_configured", c.botUserID != "",
+			"hint", "check bot_user_id and the robot's message-receive configuration",
+		)
+		return nil
+	}
+	return c.handler(ctx, msg)
 }
 
 // ChannelDeps are the shared dependencies the InfoFlow Factory closes over.

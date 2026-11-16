@@ -1,82 +1,62 @@
 package infoflow
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
-	"sync"
 	"time"
 
-	"github.com/gorilla/websocket"
+	infosdk "icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk"
+	"icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk/bot/events"
+	"icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk/bot/websocket"
 )
 
-const (
-	infoflowPingInterval = 55 * time.Second
-	infoflowReadDeadline = 90 * time.Second
-	infoflowWriteTimeout = 10 * time.Second
-)
+// infoflowEventRoute is the SDK dispatcher route every inbound event lands on;
+// the adapter does its own normalization, so one wildcard handler is enough.
+const infoflowEventRoute = "*"
 
-// endpointResponse is the success shape of the two-phase long-connection
-// endpoint fetch.
-type endpointResponse struct {
-	Code int    `json:"code"`
-	Msg  string `json:"msg"`
-	Data struct {
-		URL          string `json:"url"`
-		ClientConfig struct {
-			ReconnectCount    int `json:"reconnect_count"`
-			ReconnectInterval int `json:"reconnect_interval"`
-			ReconnectNonce    int `json:"reconnect_nonce"`
-			PingInterval      int `json:"ping_interval"`
-		} `json:"client_config"`
-	} `json:"data"`
-}
+// infoflowRegistrationWait bounds the wait for the SDK's asynchronous callback
+// registration.
+const infoflowRegistrationWait = 10 * time.Second
 
-// wsConn is the slice of *websocket.Conn the connector uses.
-type wsConn interface {
-	ReadMessage() (messageType int, p []byte, err error)
-	WriteMessage(messageType int, data []byte) error
-	SetReadDeadline(t time.Time) error
-	SetWriteDeadline(t time.Time) error
-	Close() error
-}
+// infoflowSessionPollInterval is how often the connector samples the SDK
+// session state for a terminal disconnect.
+const infoflowSessionPollInterval = 5 * time.Second
 
-type wsDialer interface {
-	dial(ctx context.Context, dialURL string) (wsConn, error)
-}
-
-type gorillaWSDialer struct{}
-
-func (gorillaWSDialer) dial(ctx context.Context, dialURL string) (wsConn, error) {
-	conn, _, err := websocket.DefaultDialer.DialContext(ctx, dialURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	return conn, nil
-}
-
-// wsConnector opens one InfoFlow socket session. Reconnect/backoff/lease live
-// in the shared engine.Supervisor, so run() returns nil on graceful close and a
-// non-nil error on a broken socket.
+// wsConnector runs ONE InfoFlow long connection through the SDK.
+//
+// Reconnect ownership: within a session the SDK owns reconnect (endpoint
+// refetch, dial, heartbeat, ACK, backoff). The channel run only ends when ctx is
+// cancelled — on a lease loss, a credential/config change, or shutdown — and
+// engine.Supervisor then rebuilds the channel with backoff. That matches the
+// pre-SDK adapter, where run() looped on the socket and only the Supervisor
+// re-dialled.
 type wsConnector struct {
 	httpClient *http.Client
 	gateway    string
 	appKey     string
 	appSecret  string
 
-	dialer  wsDialer
-	open    func(ctx context.Context) (string, error)
-	onFrame func(ctx context.Context, frame Frame) error
+	newSDK  sdkClientFactory
+	appID   string
+	onEvent func(ctx context.Context, raw []byte) error
 	logger  *slog.Logger
+	session sessionFactory
+}
 
-	pingInterval time.Duration
-	readDeadline time.Duration
-	writeTimeout time.Duration
+// sessionFactory opens the SDK WebSocket session; a field so tests can drive
+// the connector without a live gateway.
+type sessionFactory func(ctx context.Context) (infoflowSession, error)
+
+// infoflowSession is the slice of *websocket.Session the connector drives.
+type infoflowSession interface {
+	Connect(ctx context.Context) error
+	WaitRegistration(ctx context.Context) error
+	Disconnect(ctx context.Context) error
+	State() websocket.State
 }
 
 func (c *wsConnector) withDefaults() {
@@ -86,208 +66,136 @@ func (c *wsConnector) withDefaults() {
 	if c.gateway == "" {
 		c.gateway = defaultWSGateway
 	}
-	if c.dialer == nil {
-		c.dialer = gorillaWSDialer{}
-	}
-	if c.open == nil {
-		c.open = func(ctx context.Context) (string, error) {
-			return fetchWSEndpoint(ctx, c.httpClient, appendDefaultScheme("https://"+c.gateway), c.appKey, c.appSecret)
+	if c.newSDK == nil {
+		httpClient := c.httpClient
+		c.newSDK = func(appKey, appSecret string) (*infosdk.Client, error) {
+			return infosdk.NewClient(infosdk.Config{AppKey: appKey, AppSecret: appSecret, HTTPClient: httpClient})
 		}
 	}
 	if c.logger == nil {
 		c.logger = slog.Default()
 	}
-	if c.pingInterval == 0 {
-		c.pingInterval = infoflowPingInterval
-	}
-	if c.readDeadline == 0 {
-		c.readDeadline = infoflowReadDeadline
-	}
-	if c.writeTimeout == 0 {
-		c.writeTimeout = infoflowWriteTimeout
-	}
 }
 
-func appendDefaultScheme(s string) string {
-	if s == "" {
-		return s
-	}
-	if len(s) >= 7 && (s[:7] == "http://" || s[:8] == "https://") {
-		return s
-	}
-	return "https://" + s
+// sdkClient builds the SDK facade for this connector's credentials.
+func (c *wsConnector) sdkClient() (*infosdk.Client, error) {
+	return c.newSDK(c.appKey, c.appSecret)
 }
 
-// fetchWSEndpoint performs Phase 1 of the InfoFlow connection: POST the gateway
-// endpoint with app_key/app_secret and return the one-shot websocket URL.
-func fetchWSEndpoint(ctx context.Context, httpClient *http.Client, gateway, appKey, appSecret string) (string, error) {
-	payload, err := json.Marshal(map[string]string{"app_key": appKey, "app_secret": appSecret})
+// openSession builds the SDK session with the adapter's explicit lifecycle
+// switch: AutoRegister is OFF because the pre-SDK adapter never called
+// /imRobot/updateReCallUrl, and turning it on would change the application
+// callback mode for every deployment sharing the AppKey. AutoAck stays at the
+// SDK default (ack after the event is handed to a handler), matching the
+// pre-SDK "dispatch then ack" order.
+func (c *wsConnector) openSession(ctx context.Context) (infoflowSession, error) {
+	client, err := c.sdkClient()
 	if err != nil {
-		return "", fmt.Errorf("infoflow: marshal ws endpoint request: %w", err)
+		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, gateway+"/open/ws/endpoint", bytes.NewReader(payload))
-	if err != nil {
-		return "", fmt.Errorf("infoflow: build ws endpoint request: %w", err)
+	if c.onEvent == nil {
+		return nil, errors.New("infoflow: inbound event handler not configured")
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("infoflow: ws endpoint request: %w", err)
+	if err := client.Bot.Events.On(infoflowEventRoute, c.eventHandler(client)); err != nil {
+		return nil, fmt.Errorf("infoflow: register sdk event handler: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", fmt.Errorf("infoflow: read ws endpoint response: %w", err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("infoflow: ws endpoint http %d", resp.StatusCode)
-	}
-	var parsed endpointResponse
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", fmt.Errorf("infoflow: decode ws endpoint response: %w", err)
-	}
-	if parsed.Code != 0 || parsed.Data.URL == "" {
-		return "", fmt.Errorf("infoflow: ws endpoint missing url (code=%d msg=%q)", parsed.Code, parsed.Msg)
-	}
-	return parsed.Data.URL, nil
-}
-
-func (c *wsConnector) run(ctx context.Context) error {
-	c.withDefaults()
-	url, err := c.open(ctx)
-	if err != nil {
-		return err
-	}
-	conn, err := c.dialer.dial(ctx, url)
-	if err != nil {
-		// Do not wrap the one-shot URL into error text; it may contain the
-		// single-use connection_id.
-		return fmt.Errorf("infoflow: websocket dial failed (%T)", err)
-	}
-
-	runCtx, cancel := context.WithCancel(ctx)
-	var closeOnce sync.Once
-	closeConn := func() { closeOnce.Do(func() { _ = conn.Close() }) }
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-runCtx.Done():
-			closeConn()
-		case <-done:
-		}
-	}()
-
-	var writeMu sync.Mutex
-	write := func(frame Frame) error {
-		b, err := marshalFrame(frame)
-		if err != nil {
-			return err
-		}
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		_ = conn.SetWriteDeadline(time.Now().Add(c.writeTimeout))
-		return conn.WriteMessage(websocket.BinaryMessage, b)
-	}
-
-	pingDone := make(chan struct{})
-	go func() {
-		defer close(pingDone)
-		ticker := time.NewTicker(c.pingInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-runCtx.Done():
-				return
-			case <-ticker.C:
-				if err := write(pingFrame(1)); err != nil {
-					closeConn()
-					return
-				}
-			}
-		}
-	}()
-
-	defer func() {
-		cancel()
-		closeConn()
-		close(done)
-		<-pingDone
-	}()
-
-	for {
-		if err := conn.SetReadDeadline(time.Now().Add(c.readDeadline)); err != nil {
-			return fmt.Errorf("infoflow: set read deadline: %w", err)
-		}
-		msgType, data, err := conn.ReadMessage()
-		if err != nil {
-			if runCtx.Err() != nil {
+	autoRegister := false
+	return client.Bot.WebSocket.NewSession(websocket.SessionOptions{
+		Gateway: c.gateway,
+		HTTPClient: func() *http.Client {
+			if c.httpClient == nil {
 				return nil
 			}
-			return fmt.Errorf("infoflow: websocket read: %w", err)
+			return c.httpClient
+		}(),
+		AutoRegister: &autoRegister,
+	})
+}
+
+// run opens the SDK session once and blocks until ctx is cancelled. It returns
+// nil when the shutdown was requested by ctx; a connect failure or an SDK
+// session that gives up on its own is returned so the Supervisor logs it and
+// backs off before rebuilding the channel.
+func (c *wsConnector) run(ctx context.Context) error {
+	c.withDefaults()
+	if c.onEvent == nil {
+		return errors.New("infoflow: inbound event handler not configured")
+	}
+	if c.session == nil {
+		c.session = c.openSession
+	}
+	session, err := c.session(ctx)
+	if err != nil {
+		// SDK and allocator errors are secret-safe: they never carry the
+		// one-shot endpoint URL.
+		return fmt.Errorf("infoflow: open sdk websocket session: %w", err)
+	}
+	if err := session.Connect(ctx); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil
 		}
-		if msgType != websocket.BinaryMessage {
-			continue
+		return fmt.Errorf("infoflow: sdk websocket connect failed: %w", err)
+	}
+	// Without AutoRegister the session is already ready; the call keeps the
+	// contract explicit if registration is enabled later.
+	waitCtx, cancelWait := context.WithTimeout(ctx, infoflowRegistrationWait)
+	waitErr := session.WaitRegistration(waitCtx)
+	cancelWait()
+	if waitErr != nil && ctx.Err() == nil {
+		c.logger.WarnContext(ctx, "infoflow: sdk callback registration did not complete", "error", waitErr)
+	}
+	c.logger.InfoContext(ctx, "infoflow: sdk websocket session established", "installation_id", c.appID)
+	for {
+		select {
+		case <-ctx.Done():
+			disconnectCtx, cancelDisconnect := context.WithTimeout(context.WithoutCancel(ctx), infoflowRegistrationWait)
+			_ = session.Disconnect(disconnectCtx)
+			cancelDisconnect()
+			return nil
+		case <-time.After(infoflowSessionPollInterval):
 		}
-		frame, err := unmarshalFrame(data)
-		if err != nil {
-			c.logger.WarnContext(runCtx, "infoflow: malformed proto frame", "error", err)
-			continue
-		}
-		if frame.Method == FrameControl && headerValue(frame.Headers, "type") == "ping" {
-			if err := write(pongFrame(frame.SeqID)); err != nil {
-				if runCtx.Err() != nil {
-					return nil
-				}
-				return fmt.Errorf("infoflow: write pong: %w", err)
-			}
-		}
-		if frame.Method == FrameData {
-			if err := c.dispatchData(runCtx, frame, write); err != nil && runCtx.Err() == nil {
-				c.logger.WarnContext(runCtx, "infoflow: frame handler error", "error", err)
-			}
+		if session.State() == websocket.StateDisconnected {
+			// The SDK exhausted its own reconnect budget and gave up: the
+			// connection is fatally broken, so hand the rebuild to the
+			// Supervisor instead of spinning here.
+			return errors.New("infoflow: sdk websocket session disconnected after reconnects")
 		}
 	}
 }
 
-func (c *wsConnector) dispatchData(ctx context.Context, frame Frame, write func(Frame) error) error {
-	if c.onFrame != nil {
-		if err := c.onFrame(ctx, frame); err != nil {
-			return err
-		}
+// parseFramePayload decodes a JSON event payload. It returns an error only for
+// an empty or non-JSON payload; both are dropped by the caller without
+// disturbing the SDK session.
+func parseFramePayload(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 {
+		return nil, errors.New("infoflow: event has no payload")
 	}
-	return write(eventACKFrame(frame))
-}
-
-func pingFrame(seq uint64) Frame {
-	return Frame{SeqID: seq, Method: FrameControl, Headers: []Header{{Key: "type", Value: "ping"}}, Payload: []byte("{}")}
-}
-
-func pongFrame(seq uint64) Frame {
-	return Frame{SeqID: seq, Method: FrameControl, Headers: []Header{{Key: "type", Value: "pong"}}, Payload: []byte("{}")}
-}
-
-func eventACKFrame(original Frame) Frame {
-	payload, _ := json.Marshal(map[string]any{"ackSeqId": original.SeqID, "code": 0, "message": "ok"})
-	return Frame{
-		SeqID:   1,
-		LogID:   original.LogID,
-		Method:  FrameData,
-		Headers: []Header{{Key: "type", Value: "event_ack"}},
-		Payload: payload,
-	}
-}
-
-// parseFramePayload decodes a JSON payload. It returns an error only for an
-// empty payload; malformed JSON is handled by the inbound normalizer as an
-// unsupported message.
-func parseFramePayload(frame Frame) (json.RawMessage, error) {
-	if len(frame.Payload) == 0 {
-		return nil, errors.New("infoflow: frame has no payload")
-	}
-	copyPayload := append(json.RawMessage(nil), frame.Payload...)
+	copyPayload := append(json.RawMessage(nil), raw...)
 	var probe any
 	if err := json.Unmarshal(copyPayload, &probe); err != nil {
 		return nil, err
 	}
 	return copyPayload, nil
+}
+
+// eventHandler is the SDK dispatcher handler: it forwards the event's raw
+// payload (the same bytes inbound.go has always parsed) and drops empty ones.
+func (c *wsConnector) eventHandler(*infosdk.Client) events.Handler {
+	return func(handlerCtx context.Context, event events.Event) error {
+		raw := event.RawPayload()
+		if len(raw) == 0 || c.onEvent == nil {
+			return nil
+		}
+		return c.onEvent(handlerCtx, json.RawMessage(raw))
+	}
+}
+
+// runWithGateway runs the connector like run, with the SDK endpoint gateway
+// overridden to gateway (tests only).
+func (c *wsConnector) runWithGateway(ctx context.Context, gateway string) error {
+	c.gateway = gateway
+	if c.session == nil {
+		c.session = c.openSession
+	}
+	return c.run(ctx)
 }

@@ -6,10 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
-	"time"
+
+	"icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk/bot/im"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -97,86 +101,56 @@ func TestFactoryRegisterAndConfig(t *testing.T) {
 }
 
 func TestSendBodyValidation(t *testing.T) {
-	if _, err := buildSendBody(infoflowSendTarget{ChatType: "p2p"}, "1", "hi", msgTypeText); err == nil {
-		t.Fatal("expected missing recipient error")
-	}
-	if _, err := buildSendBody(infoflowSendTarget{ChatType: "group"}, "1", "hi", msgTypeText); err == nil {
-		t.Fatal("expected missing group error")
-	}
-	if _, err := buildSendBody(infoflowSendTarget{ChatType: "group", ChatID: "abc"}, "1", "hi", msgTypeText); err == nil {
+	if _, err := groupSendBody(infoflowSendTarget{ChatType: "group", ChatID: "abc"}, "1", "hi", msgTypeText); err == nil {
 		t.Fatal("expected non-numeric group error")
 	}
-	body, err := buildSendBody(infoflowSendTarget{ChatType: "group", ChatID: "123"}, "14534", "hi", msgTypeText)
+	if _, err := groupSendBody(infoflowSendTarget{ChatType: "group", ChatID: "123"}, "not-a-number", "hi", msgTypeText); err == nil {
+		t.Fatal("expected non-numeric agent id error")
+	}
+	send, err := groupSendBody(infoflowSendTarget{ChatType: "group", ChatID: "123"}, "14534", "hi", msgTypeText)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body["message"] == nil {
-		t.Fatalf("unexpected body: %+v", body)
+	if send.ToID != 123 || send.MsgType != msgTypeText || send.AgentID != "14534" {
+		t.Fatalf("unexpected group send: %+v", send)
 	}
-	if body["agentid"] != int64(14534) {
-		t.Fatalf("group body missing top-level agentid: %+v", body["agentid"])
-	}
-	msg := body["message"].(map[string]any)
-	header := msg["header"].(map[string]any)
-	if _, ok := header["clientmsgid"]; !ok {
-		t.Fatalf("group header missing clientmsgid: %+v", header)
-	}
-	if got := messageIDFromSendResponse(map[string]any{"messageid": 42}); got != "42" {
-		t.Fatalf("message id: %q", got)
-	}
-	if got := messageIDFromSendResponse(map[string]any{"msgkey": "k"}); got != "k" {
-		t.Fatalf("msgkey: %q", got)
-	}
-	if got := messageIDFromSendResponse(nil); got != "" {
-		t.Fatalf("nil: %q", got)
+	if len(send.Body) != 1 || send.Body[0].Type != "TEXT" || send.Body[0].Content != "hi" {
+		t.Fatalf("unexpected group body elements: %+v", send.Body)
 	}
 }
 
 // N42: a group reply carries an AT element naming the asker ahead of the TEXT
-// body; a group reply without a mention target stays a plain TEXT body, and the
-// 1:1 path is unchanged (no AT).
+// body; a group reply without a mention target stays a plain TEXT body.
 func TestGroupSendBodyMentionsAsker(t *testing.T) {
-	body, err := buildSendBody(infoflowSendTarget{ChatType: "group", ChatID: "12572761", MentionUserID: "alice"}, "14534", "here you go", msgTypeText)
+	send, err := groupSendBody(infoflowSendTarget{ChatType: "group", ChatID: "12572761", MentionUserID: "alice"}, "14534", "here you go", msgTypeText)
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg := body["message"].(map[string]any)
-	elements := msg["body"].([]map[string]any)
-	if len(elements) != 2 {
-		t.Fatalf("group body must be AT + TEXT, got %+v", elements)
+	if len(send.Body) != 2 {
+		t.Fatalf("group body must be AT + TEXT, got %+v", send.Body)
 	}
-	at := elements[0]
-	if at["type"] != "AT" || at["atall"] != false {
-		t.Fatalf("first element must be a non-broadcast AT, got %+v", at)
+	at := send.Body[0]
+	if at.Type != "AT" || at.AtAll || len(at.AtUserIDs) != 1 || at.AtUserIDs[0] != "alice" {
+		t.Fatalf("first element must be a non-broadcast AT naming the asker, got %+v", at)
 	}
-	ids, ok := at["atuserids"].([]string)
-	if !ok || len(ids) != 1 || ids[0] != "alice" {
-		t.Fatalf("atuserids = %+v, want [alice]", at["atuserids"])
+	if send.Body[1].Type != "TEXT" || send.Body[1].Content != "here you go" {
+		t.Fatalf("second element must be the reply text, got %+v", send.Body[1])
 	}
-	if elements[1]["type"] != "TEXT" || elements[1]["content"] != "here you go" {
-		t.Fatalf("second element must be the reply text, got %+v", elements[1])
+	wire, err := json.Marshal(send.request())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(wire), `"atall":true`) {
+		t.Fatalf("group AT must never broadcast: %s", wire)
 	}
 
 	// No mention target → plain TEXT only (legacy binding must not break).
-	plain, err := buildSendBody(infoflowSendTarget{ChatType: "group", ChatID: "12572761"}, "14534", "hi", msgTypeText)
+	plain, err := groupSendBody(infoflowSendTarget{ChatType: "group", ChatID: "12572761"}, "14534", "hi", msgTypeText)
 	if err != nil {
 		t.Fatal(err)
 	}
-	plainElements := plain["message"].(map[string]any)["body"].([]map[string]any)
-	if len(plainElements) != 1 || plainElements[0]["type"] != "TEXT" {
-		t.Fatalf("group body without a mention target must be TEXT only, got %+v", plainElements)
-	}
-
-	// 1:1 body never gains an AT, even if MentionUserID is set by mistake.
-	p2p, err := buildSendBody(infoflowSendTarget{ChatType: "p2p", ChatID: "u1", SenderID: "u1", MentionUserID: "u1"}, "14534", "hi", msgTypeText)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := p2p["message"]; ok {
-		t.Fatalf("1:1 body must use the app send shape, got %+v", p2p)
-	}
-	if _, ok := p2p["text"]; !ok {
-		t.Fatalf("1:1 body missing text: %+v", p2p)
+	if len(plain.Body) != 1 || plain.Body[0].Type != "TEXT" {
+		t.Fatalf("group body without a mention target must be TEXT only, got %+v", plain.Body)
 	}
 }
 
@@ -303,31 +277,51 @@ func TestGroupReplyAndMsgTypes(t *testing.T) {
 	}
 }
 
-func TestClientTokenCacheAndInvalidate(t *testing.T) {
-	calls := 0
+func TestClientSDKTokenCacheAndInvalidate(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		calls int
+	)
 	srv := newJSONServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/auth/app_access_token" {
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","data":{"messageid":12,"msgseqid":1,"ctime":1}}}`))
+			return
+		}
+		mu.Lock()
 		calls++
-		_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_1","expire":7200}}`))
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_1","expire":7200}}`))
 	})
 	client := NewClient(srv.Client(), srv.URL)
-	tok, err := client.AccessToken(context.Background(), "k", "s")
-	if err != nil || tok != "at_1" {
-		t.Fatalf("token: %q %v", tok, err)
+	send := func() error {
+		_, err := client.SendGroupMessage(context.Background(), "k", "s", infosdkGroupSend{
+			ToID: 123, MsgType: msgTypeText, Body: []im.GroupBody{{Type: "TEXT", Content: "hi"}},
+		})
+		return err
 	}
-	if _, err := client.AccessToken(context.Background(), "k", "s"); err != nil {
+	if err := send(); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 {
-		t.Fatalf("expected cached token, calls=%d", calls)
+	if err := send(); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	got := calls
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("expected the SDK token cache to answer both sends, token calls=%d", got)
 	}
 	client.Invalidate("k")
-	if _, err := client.AccessToken(context.Background(), "k", "s"); err != nil {
+	if err := send(); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 {
-		t.Fatalf("expected refresh after invalidate, calls=%d", calls)
+	mu.Lock()
+	got = calls
+	mu.Unlock()
+	if got != 2 {
+		t.Fatalf("expected a fresh token after Invalidate, token calls=%d", got)
 	}
-	if _, err := client.AccessToken(context.Background(), "", ""); err == nil {
+	if _, err := client.SendGroupMessage(context.Background(), "", "", infosdkGroupSend{ToID: 1}); err == nil {
 		t.Fatal("expected missing credential error")
 	}
 }
@@ -337,20 +331,20 @@ func TestSenderRetriesOnUnauthorized(t *testing.T) {
 	srv := newJSONServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth/app_access_token":
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_1","expire":7200}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_1","expire":7200}}`))
 		case "/robot/msg/groupmsgsend":
 			auths = append(auths, r.Header.Get("Authorization"))
 			if len(auths) == 1 {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"data":{"messageid":"m1"}}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","data":{"messageid":12,"msgseqid":1,"ctime":1}}}`))
 		}
 	})
 	client := NewClient(srv.Client(), srv.URL)
 	id, err := (&sender{client: client, appKey: "k", appSecret: "s", agentID: "14534"}).
 		sendText(context.Background(), infoflowSendTarget{ChatType: "group", ChatID: "123"}, "hi")
-	if err != nil || id != "m1" {
+	if err != nil || id != "12" {
 		t.Fatalf("send: id=%q err=%v auths=%v", id, err, auths)
 	}
 	if len(auths) != 2 {
@@ -362,45 +356,49 @@ func TestChannelSendUsesGateway(t *testing.T) {
 	srv := newJSONServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth/app_access_token":
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_1","expire":7200}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_1","expire":7200}}`))
 		case "/robot/msg/groupmsgsend":
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"messageid":"m9"}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","data":{"messageid":9,"msgseqid":1,"ctime":1}}}`))
 		}
 	})
 	ch := &infoflowChannel{client: NewClient(srv.Client(), srv.URL), appKey: "k", appSecret: "s", appID: "14534"}
 	res, err := ch.Send(context.Background(), channel.OutboundMessage{ChatID: "123", Text: "hi"})
-	if err != nil || res.MessageID != "m9" {
+	if err != nil || res.MessageID != "9" {
 		t.Fatalf("send: %+v %v", res, err)
 	}
 }
 
-func TestChannelConnectWithFakeDialer(t *testing.T) {
+// TestChannelConnectPublishesInboundThroughSDK drives infoflowChannel.Connect
+// with a fake SDK session: the SDK's event handler hands the raw payload to the
+// channel, which normalizes it and calls the engine's inbound handler.
+func TestChannelConnectPublishesInboundThroughSDK(t *testing.T) {
 	payload := json.RawMessage(`{"FromUserId":"u1","Content":"hi","MsgId":"m1"}`)
-	frameBytes, err := marshalFrame(Frame{SeqID: 3, Method: FrameData, Payload: payload})
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn := &fakeWSConn{reads: [][]byte{frameBytes}}
-	ch := &infoflowChannel{appKey: "k", appSecret: "s", appID: "14534", handler: func(context.Context, channel.InboundMessage) error { return nil }}
-	connector := &wsConnector{
-		open:   func(context.Context) (string, error) { return "ws://fake", nil },
-		dialer: fakeDialer{conn: conn},
-		onFrame: func(ctx context.Context, frame Frame) error {
-			raw, err := parseFramePayload(frame)
-			if err != nil {
-				return err
-			}
-			msg, ok := inboundFromPayload(raw, ch.appID, ch.botUserID)
-			if !ok {
-				return nil
-			}
-			return ch.handler(ctx, msg)
+	var got channel.InboundMessage
+	ch := &infoflowChannel{
+		client:    NewClient(nil, ""),
+		appKey:    "k",
+		appSecret: "s",
+		appID:     "14534",
+		logger:    slog.Default(),
+		handler: func(_ context.Context, msg channel.InboundMessage) error {
+			got = msg
+			return nil
 		},
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	session := &fakeInfoflowSession{}
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := connector.run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		t.Fatalf("run: %v", err)
+	session.onConnect = func() {
+		// The real SDK dispatcher invokes the registered handler with the
+		// event's raw payload; replay that from inside Connect.
+		_ = ch.handleInboundEvent(ctx, payload)
+		cancel()
+	}
+	if err := ch.connect(ctx, func(context.Context) (infoflowSession, error) { return session, nil }); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if got.Source.SenderID != "u1" || got.Text != "hi" {
+		t.Fatalf("unexpected inbound: %+v", got)
 	}
 }
 
@@ -470,10 +468,15 @@ func newReplierSendServer(t *testing.T) (*httptest.Server, *infoflowSendRecorder
 	send := func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 		rec.record(r.URL.Path, string(body))
-		_, _ = w.Write([]byte(`{"code":"ok","data":{"messageid":"m-1"}}`))
+		if r.URL.Path == "/app/message/send" {
+			// The SDK's 1:1 route reads envelope B with messageid/msgkey numbers.
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","messageid":1,"msgkey":1}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","data":{"messageid":1,"msgseqid":1,"ctime":1}}}`))
 	}
 	mux.HandleFunc("/auth/app_access_token", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_test","expire":7200}}`))
+		_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_test","expire":7200}}`))
 	})
 	mux.HandleFunc("/robot/msg/groupmsgsend", send)
 	mux.HandleFunc("/app/message/send", send)
@@ -673,13 +676,13 @@ func TestAddressedToBotReadsAtUserIDs(t *testing.T) {
 }
 
 func TestParseFramePayloadErrors(t *testing.T) {
-	if _, err := parseFramePayload(Frame{}); err == nil {
+	if _, err := parseFramePayload(nil); err == nil {
 		t.Fatal("empty payload must error")
 	}
-	if _, err := parseFramePayload(Frame{Payload: []byte("{")}); err == nil {
+	if _, err := parseFramePayload([]byte("{")); err == nil {
 		t.Fatal("malformed json must error")
 	}
-	raw, err := parseFramePayload(Frame{Payload: []byte(`{"a":1}`)})
+	raw, err := parseFramePayload([]byte(`{"a":1}`))
 	if err != nil || len(raw) == 0 {
 		t.Fatalf("valid payload: %v %v", raw, err)
 	}
@@ -718,7 +721,7 @@ func TestOutboundSoftDegradesSingleChatPermissionDenied(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth/app_access_token":
-			_, _ = w.Write([]byte(`{"code":"ok","data":{"app_access_token":"at_1","expire":7200}}`))
+			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":0,"errmsg":"ok","app_access_token":"at_1","expire":7200}}`))
 		case "/app/message/send":
 			calls++
 			_, _ = w.Write([]byte(`{"code":"ok","data":{"errcode":40000,"errmsg":"Api not allowed"}}`))

@@ -4,18 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
-)
 
-// InfoFlow robot send paths. Group messages go through the robot endpoint;
-// single-chat messages go through the application message endpoint, which is
-// currently gated by an application permission (errcode 40000).
-const (
-	pathSendGroup  = "/robot/msg/groupmsgsend"
-	pathSendSingle = "/app/message/send"
+	"icode.baidu.com/baidu/baidu-hi/infoflow-go-sdk/bot/im"
 )
 
 // infoflowMaxTextRunes bounds ONE outbound text element. The live group-send
@@ -189,37 +182,52 @@ func (s *sender) sendTextOnly(ctx context.Context, target infoflowSendTarget, te
 
 // sendOnce posts exactly one message (no chunking) and returns its id.
 func (s *sender) sendOnce(ctx context.Context, target infoflowSendTarget, text string, msgType infoflowMsgType) (string, error) {
-	body, err := buildSendBody(target, s.agentID, text, msgType)
+	if target.ChatType == "p2p" {
+		if target.SenderID == "" {
+			return "", errors.New("infoflow: 1:1 send missing recipient")
+		}
+		return s.postUser(ctx, infosdkUserSend{ToUser: target.SenderID, AgentID: s.agentID, Text: text})
+	}
+	body, err := groupSendBody(target, s.agentID, text, msgType)
 	if err != nil {
 		return "", err
 	}
-	return s.postPrepared(ctx, target, body)
+	return s.postGroup(ctx, body)
 }
 
-func (s *sender) postPrepared(ctx context.Context, target infoflowSendTarget, body map[string]any) (string, error) {
-	path := pathSendGroup
-	if target.ChatType == "p2p" {
-		path = pathSendSingle
+// postGroup sends one assembled group body through the SDK, retrying once with
+// a fresh access token after a 401 (the SDK does not retry authentication
+// failures on its own).
+func (s *sender) postGroup(ctx context.Context, body infosdkGroupSend) (string, error) {
+	var id string
+	err := s.withTokenRetry(ctx, func() error {
+		var sendErr error
+		id, sendErr = s.client.SendGroupMessage(ctx, s.appKey, s.appSecret, body)
+		return sendErr
+	})
+	return id, err
+}
+
+// postUser sends one 1:1 text through the SDK with the same 401 retry.
+func (s *sender) postUser(ctx context.Context, body infosdkUserSend) (string, error) {
+	var id string
+	err := s.withTokenRetry(ctx, func() error {
+		var sendErr error
+		id, sendErr = s.client.SendUserMessage(ctx, s.appKey, s.appSecret, body)
+		return sendErr
+	})
+	return id, err
+}
+
+// withTokenRetry runs one send and, on a 401, drops the SDK's cached token for
+// this AppKey and runs it once more.
+func (s *sender) withTokenRetry(ctx context.Context, send func() error) error {
+	err := send()
+	if errors.Is(err, ErrUnauthorized) {
+		s.client.Invalidate(s.appKey)
+		err = send()
 	}
-	var resp struct {
-		Data map[string]any `json:"data"`
-	}
-	for attempt := 0; attempt < 2; attempt++ {
-		token, err := s.client.AccessToken(ctx, s.appKey, s.appSecret)
-		if err != nil {
-			return "", fmt.Errorf("access token: %w", err)
-		}
-		err = s.client.postJSON(ctx, path, token, body, &resp)
-		if err == nil {
-			return messageIDFromSendResponse(resp.Data), nil
-		}
-		if errors.Is(err, ErrUnauthorized) && attempt == 0 {
-			s.client.Invalidate(s.appKey)
-			continue
-		}
-		return "", err
-	}
-	return "", ErrUnauthorized
+	return err
 }
 
 // splitTextChunks splits text into ordered chunks of at most maxRunes runes,
@@ -272,96 +280,17 @@ func runeCutIndex(s string, maxRunes int) int {
 	return limit
 }
 
-func buildSendBody(target infoflowSendTarget, agentID, text string, msgType infoflowMsgType) (map[string]any, error) {
-	if target.ChatType == "p2p" {
-		if target.SenderID == "" {
-			return nil, errors.New("infoflow: 1:1 send missing recipient")
-		}
-		agent := agentID
-		if agent == "" {
-			agent = target.ChatID
-		}
-		return map[string]any{
-			"touser":  target.SenderID,
-			"msgtype": "text",
-			"agentid": agent,
-			"text":    map[string]any{"content": text},
-		}, nil
-	}
-	if msgType == "" {
-		msgType = msgTypeText
-	}
-	if target.ChatID == "" {
-		return nil, errors.New("infoflow: group send missing group id")
-	}
-	toID, err := strconv.ParseInt(target.ChatID, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("infoflow: group id %q is not numeric: %w", target.ChatID, err)
-	}
-	agentIDNum, err := strconv.ParseInt(agentID, 10, 64)
-	if err != nil {
-		return nil, fmt.Errorf("infoflow: agent id %q is not numeric: %w", agentID, err)
-	}
-	// Address the reply to the person who asked: an AT element ahead of the text
-	// (a plain TEXT-only body when there is no mention target, so a legacy
-	// binding never regresses into a broken send).
-	body := []map[string]any{}
-	if mention := strings.TrimSpace(target.MentionUserID); mention != "" {
-		body = append(body, atElement(mention))
-	}
-	// The element type follows the header msgtype: a body containing a markdown
-	// element requires msgtype=MD (the gateway rejects a mismatch).
-	body = append(body, map[string]any{"type": string(msgType), "content": text})
-	return groupEnvelope(agentIDNum, toID, msgType, body), nil
-}
-
-func atElement(mention string) map[string]any {
-	return map[string]any{"type": "AT", "atall": false, "atuserids": atUserIDsForMention(mention, nil)}
-}
-
-func groupEnvelope(agentID, toID int64, msgType infoflowMsgType, body []map[string]any) map[string]any {
-	return map[string]any{
-		"agentid": agentID,
-		"message": map[string]any{
-			"header": map[string]any{
-				"toid":        toID,
-				"totype":      "GROUP",
-				"msgtype":     string(msgType),
-				"clientmsgid": time.Now().UnixMilli(),
-				"role":        "robot",
-			},
-			"body": body,
-		},
-	}
-}
-
-func messageIDFromSendResponse(data map[string]any) string {
-	if data == nil {
-		return ""
-	}
-	if id, ok := data["messageid"]; ok {
-		return fmt.Sprint(id)
-	}
-	if id, ok := data["msgkey"]; ok {
-		return fmt.Sprint(id)
-	}
-	// The group endpoint nests the identifiers one level deeper
-	// (data.data.messageid); accept both shapes.
-	if nested, ok := data["data"].(map[string]any); ok {
-		if id, ok := nested["messageid"]; ok {
-			return fmt.Sprint(id)
-		}
-		if id, ok := nested["msgkey"]; ok {
-			return fmt.Sprint(id)
-		}
-	}
-	return ""
+// atElement is the "@asker" element that precedes a group reply body. atall is
+// always false (the reply never broadcasts) and atuserids carries the asker's
+// account id.
+func atElement(mention string) im.GroupBody {
+	return im.GroupBody{Type: "AT", AtAll: false, AtUserIDs: atUserIDsForMention(mention, nil)}
 }
 
 // infoflowMsgType is the element/header type a batch is sent as. The InfoFlow
 // group send distinguishes plain text (TEXT) from markdown (MD); the header
-// msgtype MUST match the body element type (see the SDK's sendToGroupWithOptions
-// doc: a body containing MD requires header msgtype=MD).
+// msgtype MUST match the body element type (see the SDK's SendGroupMessage doc:
+// a body containing MD requires header msgtype=MD).
 type infoflowMsgType string
 
 const (

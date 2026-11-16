@@ -147,7 +147,7 @@ func (s *InstallService) RegisterBYO(ctx context.Context, p RegisterBYOParams) (
 	// Prove the pasted credentials are real before the reclaim acts on the slot.
 	validationCtx, cancel := context.WithTimeout(ctx, s.validationTimeout)
 	defer cancel()
-	if _, err := NewClient(s.http, s.apiBase).AccessToken(validationCtx, appKey, appSecret); err != nil {
+	if err := NewClient(s.http, s.apiBase).ValidateCredentials(validationCtx, appKey, appSecret); err != nil {
 		return db.ChannelInstallation{}, fmt.Errorf("%w: %v", ErrCredentialValidation, err)
 	}
 
