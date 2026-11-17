@@ -12,15 +12,18 @@
 // wholesale: a package that sets its own entries must list this one again.
 
 const CONTROL =
-  "JSXOpeningElement[name.name=/^(button|a|Button|IconButton|AppLink|PillButton|ClearablePillButton)$/]";
+  'JSXOpeningElement[name.name=/^(button|a|Button|IconButton|AppLink|PillButton|ClearablePillButton)$/]';
 const CLASS_NAME = `${CONTROL} > JSXAttribute[name.name='className']`;
-const ROUND = "/(^|\\s)rounded-full(\\s|$)/";
+const ROUND = '/(^|\\s)rounded-full(\\s|$)/';
 
 export const NO_ROUND_CONTROLS = {
   selector: [
     `${CLASS_NAME} Literal[value=${ROUND}]`,
     `${CLASS_NAME} TemplateElement[value.raw=${ROUND}]`,
-  ].join(", "),
+  ].join(', '),
   message:
-    "Buttons, links and chips are rounded rectangles (rounded-md up to 28px, rounded-lg for 32–36px). Keep rounded-full for the named exceptions — avatars, dots and counts, switches, radios, swatches, the chat launcher, the composer send button — and mark one with an inline disable that names it.",
+    'Buttons, links and chips are rounded rectangles (rounded-md up to 28px, rounded-lg for ' +
+    '32–36px). Keep rounded-full for the named exceptions — avatars, dots and counts, switches, ' +
+    'radios, swatches, the chat launcher, the composer send button — and mark one with an inline ' +
+    'disable that names it.',
 };

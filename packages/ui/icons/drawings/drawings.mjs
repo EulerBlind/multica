@@ -2,17 +2,17 @@
 // `pnpm --filter @multica/ui icons` after editing to regenerate ../glyphs.ts
 // and ../index.ts.
 
-import { S, dot, f, gear, head, polygon, rect, shape } from "./construction.mjs";
+import { S, dot, f, gear, head, polygon, rect, shape } from './construction.mjs';
 
 const ring = `<circle class="b" cx="12" cy="12" r="9.25"/>`;
 const page = shape([[4.75, 2.75, 4.5], [13.75, 2.75, 1.2], [19.25, 8.25, 1.2], [19.25, 21.25, 4.5], [4.75, 21.25, 4.5]]);
 const fold = `<path d="M13.5 3v3.25c0 1.1.9 2 2 2h3.5"/>`;
-const file = (inner = "") => `<path class="b" d="${page}"/>${fold}${inner}`;
+const file = (inner = '') => `<path class="b" d="${page}"/>${fold}${inner}`;
 const folderBody = shape([[2.75, 3.75, 3.5], [9.25, 3.75, 1.5], [11.5, 6.25, 1.5], [21.25, 6.25, 4.5], [21.25, 20.25, 6], [2.75, 20.25, 6]]);
 const cw = `<path d="M20.5 12a8.5 8.5 0 1 1-2.49-6.01L19.5 7.5"/><path d="${shape([[19.5, 3.25], [19.5, 7.5], [15.25, 7.5]], false)}"/>`;
 const ccw = `<path d="M3.5 12a8.5 8.5 0 1 0 2.49-6.01L4.5 7.5"/><path d="${shape([[4.5, 3.25], [4.5, 7.5], [8.75, 7.5]], false)}"/>`;
 // Two straight strokes meeting at a tight vertex; a curved stroke reads as handwriting.
-const tick = (a, v, b, cls = "") => `<path${cls && ` class="${cls}"`} d="${shape([a, [...v, 1.5], b], false)}"/>`;
+const tick = (a, v, b, cls = '') => `<path${cls && ` class="${cls}"`} d="${shape([a, [...v, 1.5], b], false)}"/>`;
 const smallCheck = (x, y) => tick([x, y], [x + 1.75, y + 1.75], [x + 5, y - 1.5]);
 const bubble = shape([[2.75, 3.5, 7], [21.25, 3.5, 7], [21.25, 17.5, 6], [9, 17.5, 2], [3.75, 21, 1], [2.75, 14.5, 2]]);
 const panel = rect(2.75, 3.5, 18.5, 17, 6);
@@ -24,7 +24,7 @@ const wifi = (arcs) => [
   `<path d="M8.75 15.5a4.6 4.6 0 0 1 6.5 0"/>`,
   `<path d="M5.5 12.25a9.2 9.2 0 0 1 13 0"/>`,
   `<path d="M2.25 9a13.8 13.8 0 0 1 19.5 0"/>`,
-].slice(0, arcs + 1).join("");
+].slice(0, arcs + 1).join('');
 
 export const DRAWINGS = {
   Inbox: `<path class="b" d="${rect(2.75, 3, 18.5, 18, 8)}"/>
@@ -35,7 +35,7 @@ export const DRAWINGS = {
     <path class="k" d="M8 9.5h8M8 13h4.5"/>`,
   ListTodo: `<path class="b" d="${rect(4, 4, 16, 17.25, 6.5)}"/>
     <path class="b" d="${rect(8.5, 2.5, 7, 3.75, 1.6)}"/>
-    ${tick([8.75, 13.25], [11, 15.5], [15.25, 11.25], "k")}`,
+    ${tick([8.75, 13.25], [11, 15.5], [15.25, 11.25], 'k')}`,
   FolderKanban: `<path class="b" d="${shape([[2.75, 3.75, 3.5], [9.25, 3.75, 1.5], [11.5, 6.25, 1.5], [21.25, 6.25, 4.5], [21.25, 20.25, 6], [2.75, 20.25, 6]])}"/>
     <path class="k" d="M8.5 11.5v4.5M12 11.5v2.25M15.5 11.5v4.5"/>`,
   Zap: `<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6.02"/><path d="M18.75 2.75v3.5h-3.5"/>
@@ -116,7 +116,7 @@ Object.assign(DRAWINGS, {
 
   // Circles and status
   AlertCircle: `${ring}<path d="M12 7.75v4.75"/>${dot(12, 16.25)}`,
-  CheckCircle2: `${ring}${tick([8.25, 12.25], [10.75, 14.75], [15.75, 9.75], "k")}`,
+  CheckCircle2: `${ring}${tick([8.25, 12.25], [10.75, 14.75], [15.75, 9.75], 'k')}`,
   XCircle: `${ring}<path d="m14.75 9.25-5.5 5.5M9.25 9.25l5.5 5.5"/>`,
   Info: `${ring}<path d="M12 11v5.25"/>${dot(12, 7.9)}`,
   CircleHelp: `${ring}<path d="M9.6 9.6a2.45 2.45 0 1 1 3.42 2.25c-.6.27-1.02.85-1.02 1.5v.4"/>${dot(12, 16.75)}`,
@@ -134,7 +134,7 @@ Object.assign(DRAWINGS, {
   Square: `<path class="b" d="${rect(4, 4, 16, 16, 6.5)}"/>`,
   Play: `<path class="b" d="${shape([[7, 4], [20.75, 12], [7, 20]])}"/>`,
   Pause: `<path class="b" d="${rect(5.5, 3.5, 4.25, 17, 2)}"/><path class="b" d="${rect(14.25, 3.5, 4.25, 17, 2)}"/>`,
-  GripVertical: [5, 12, 19].map((y) => dot(9, y, 1.5) + dot(15, y, 1.5)).join(""),
+  GripVertical: [5, 12, 19].map((y) => dot(9, y, 1.5) + dot(15, y, 1.5)).join(''),
   Hash: `<path d="M4 9h16M4 15h16M10.25 3.5l-2 17M15.75 3.5l-2 17"/>`,
   AtSign: `<circle cx="12" cy="12" r="3.75"/><path d="M15.75 8.5v5a2.75 2.75 0 0 0 5.5 0V12a9.25 9.25 0 1 0-3.62 7.34"/>`,
   Menu: `<path d="M4 6.5h16M4 12h16M4 17.5h16"/>`,
@@ -180,7 +180,7 @@ Object.assign(DRAWINGS, {
   EyeOff: `${eye}<path d="m4 4 16 16"/>`,
   Shield: `<path class="b" d="M12 21.25s7.75-3.25 7.75-9.75V6.1c0-.5-.3-.95-.78-1.13l-6.1-2.25a2.5 2.5 0 0 0-1.74 0L5.03 4.97c-.48.18-.78.63-.78 1.13v5.4c0 6.5 7.75 9.75 7.75 9.75Z"/>`,
   ShieldCheck: `<path class="b" d="M12 21.25s7.75-3.25 7.75-9.75V6.1c0-.5-.3-.95-.78-1.13l-6.1-2.25a2.5 2.5 0 0 0-1.74 0L5.03 4.97c-.48.18-.78.63-.78 1.13v5.4c0 6.5 7.75 9.75 7.75 9.75Z"/>
-    ${tick([8.75, 12], [10.75, 14], [15.25, 9.5], "k")}`,
+    ${tick([8.75, 12], [10.75, 14], [15.25, 9.5], 'k')}`,
   Sparkles: `<path class="b" d="M10 3.5c.5 3.3 3.2 6 6.5 6.5-3.3.5-6 3.2-6.5 6.5-.5-3.3-3.2-6-6.5-6.5 3.3-.5 6-3.2 6.5-6.5Z"/>
     <path ${S} d="M18 14.25c.24 1.45 1.3 2.51 2.75 2.75-1.45.24-2.51 1.3-2.75 2.75-.24-1.45-1.3-2.51-2.75-2.75 1.45-.24 2.51-1.3 2.75-2.75Z"/>${dot(18.5, 4.75, 1.2)}`,
 
@@ -206,8 +206,12 @@ Object.assign(DRAWINGS, {
     <path d="M6.25 8.75v12.5M12.75 6h2.5a2.5 2.5 0 0 1 2.5 2.5v6.75M15 3.5L12.75 6 15 8.5"/>`,
 
   // Layout and lists
-  LayoutGrid: [[3.25, 3.25], [13.5, 3.25], [3.25, 13.5], [13.5, 13.5]].map(([x, y]) => `<path class="b" d="${rect(x, y, 7.25, 7.25, 3)}"/>`).join(""),
-  Layers: `<path class="b" d="${shape([[12, 3, 2], [21, 7.75, 2], [12, 12.5, 2], [3, 7.75, 2]])}"/><path d="M3.5 12.25 12 16.75l8.5-4.5M3.5 16.5 12 21l8.5-4.5"/>`,
+  LayoutGrid: [[3.25, 3.25], [13.5, 3.25], [3.25, 13.5], [13.5, 13.5]]
+    .map(([x, y]) => `<path class="b" d="${rect(x, y, 7.25, 7.25, 3)}"/>`)
+    .join(''),
+  Layers: `<path class="b" d="${shape([
+    [12, 3, 2], [21, 7.75, 2], [12, 12.5, 2], [3, 7.75, 2],
+  ])}"/><path d="M3.5 12.25 12 16.75l8.5-4.5M3.5 16.5 12 21l8.5-4.5"/>`,
   List: `<path d="M8.75 6h11.5M8.75 12h11.5M8.75 18h11.5"/>${dot(4.25, 6, 1.3)}${dot(4.25, 12, 1.3)}${dot(4.25, 18, 1.3)}`,
   ListChecks: `${smallCheck(3.5, 7)}${smallCheck(3.5, 18)}<path d="M12 6h8.5M12 12h8.5M12 18h8.5"/>`,
   ListPlus: `<path d="M3.75 6h12.5M3.75 12h12.5M3.75 18h7M18 15v6M15 18h6"/>`,
@@ -258,8 +262,8 @@ function wrench() {
     `A${h} ${h} 0 0 0 ${P(at(L, u, h))}`,
     `L${P(at(t, u, h))}`,
     `A${R} ${R} 0 0 0 ${P(at(s, d, w))}`,
-    "Z",
-  ].join(" ");
+    'Z',
+  ].join(' ');
 }
 
 // Drawn upright, then turned 45° to run corner to corner. The rails sit 3 apart
@@ -308,7 +312,9 @@ Object.assign(DRAWINGS, {
   ArrowDownNarrowWide: `<path d="M7 4v15.25"/>${head(7, 19.5, 90, 3.5, 3.5)}<path d="M12 5h3.5M12 10h6M12 15h8.5"/>`,
   ArrowUpNarrowWide: `<path d="M7 20V4.75"/>${head(7, 4.5, 270, 3.5, 3.5)}<path d="M12 9h3.5M12 14h6M12 19h8.5"/>`,
   ArrowRightToLine: `<path d="M3.5 12h12.75"/>${head(16.5, 12, 0, 5, 5.5)}<path d="M20.5 5v14"/>`,
-  ArrowUpCircle: `<circle class="b" cx="12" cy="12" r="9.25"/><path class="k" d="M12 16.5V8.25"/>${head(12, 8, 270, 3.25, 3.5).replace("<path", '<path class="k"')}`,
+  ArrowUpCircle: `<circle class="b" cx="12" cy="12" r="9.25"/><path class="k" d="M12 16.5V8.25"/>${
+    head(12, 8, 270, 3.25, 3.5).replace('<path', '<path class="k"')
+  }`,
   ArrowUpDown: `<path d="M7 19.5V4.75M17 4.5v14.75"/>${head(7, 4.5, 270, 3.5, 3.5)}${head(17, 19.5, 90, 3.5, 3.5)}`,
   CornerLeftUp: `<path d="${shape([[20, 19.5], [9, 19.5, 5], [9, 4.75]], false)}"/>${head(9, 4.5, 270, 4.5, 4.5)}`,
   CornerUpLeft: `<path d="${shape([[19.5, 20], [19.5, 9, 5], [4.75, 9]], false)}"/>${head(4.5, 9, 180, 4.5, 4.5)}`,
@@ -357,7 +363,9 @@ Object.assign(DRAWINGS, {
     <path d="M7.25 16.25h3.5c.97 0 1.75.78 1.75 1.75v.25"/><path class="k" d="M10.5 8.5h2.75M10.5 12.25h2.75"/>`,
   BookOpen: `<path class="b" d="M12 6.75C10.4 5.4 8.3 4.75 3.75 4.75c-.55 0-1 .45-1 1V17.5c0 .55.45 1 1 1 4.55 0 6.65.65 8.25 2 1.6-1.35 3.7-2 8.25-2 .55 0 1-.45 1-1V5.75c0-.55-.45-1-1-1-4.55 0-6.65.65-8.25 2Z"/>
     <path class="k" d="M12 6.75V20.5"/>`,
-  BookCheck: `<path class="b" d="${rect(4, 2.75, 16, 18.5, 5)}"/><path class="k" d="M8 2.75v18.5"/>${tick([11.25, 12], [13, 13.75], [16.75, 10], "k")}`,
+  BookCheck: `<path class="b" d="${rect(4, 2.75, 16, 18.5, 5)}"/><path class="k" d="M8 2.75v18.5"/>${
+    tick([11.25, 12], [13, 13.75], [16.75, 10], 'k')
+  }`,
   Bookmark: `<path class="b" d="${shape([[5.5, 3.25, 4], [18.5, 3.25, 4], [18.5, 20.75, 1], [12, 16.5, 1.5], [5.5, 20.75, 1]])}"/>`,
   Newspaper: `<path class="b" d="${rect(6.75, 3.25, 14.5, 17.5, 5)}"/><path d="M6.75 9H4.5c-.97 0-1.75.78-1.75 1.75v7.5a2.5 2.5 0 0 0 5 0"/>
     <path class="k" d="M11 8.5h6M11 12.25h6M11 16h3.5"/>`,
@@ -448,34 +456,34 @@ Object.assign(DRAWINGS, {
 
 /** Product names that render an existing drawing. */
 export const ALIASES = {
-  AlertCircle: ["CircleAlert"],
-  AlertTriangle: ["TriangleAlert", "TriangleAlertIcon"],
-  Check: ["CheckIcon"],
-  CheckCircle2: ["CircleCheck", "CircleCheckIcon"],
-  ChevronDown: ["ChevronDownIcon"],
-  ChevronLeft: ["ChevronLeftIcon"],
-  ChevronRight: ["ChevronRightIcon"],
-  ChevronUp: ["ChevronUpIcon"],
-  CircleHelp: ["HelpCircle"],
-  Code2: ["CodeXml"],
-  Globe: ["Globe2"],
-  Image: ["ImageIcon"],
-  Info: ["InfoIcon"],
-  Layers: ["Layers3"],
-  Link2: ["Link"],
-  Loader2: ["Loader2Icon", "LoaderCircle"],
-  MessageSquare: ["MessageSquareText"],
-  Minus: ["MinusIcon"],
-  MoreHorizontal: ["Ellipsis"],
-  PanelLeft: ["PanelLeftIcon"],
-  Search: ["SearchIcon"],
-  UserRound: ["User"],
-  X: ["XIcon"],
-  FilePlus: ["FilePlus2"],
-  Briefcase: ["BriefcaseBusiness"],
-  FilePen: ["FileEdit"],
-  FolderGit: ["FolderGit2"],
-  GitPullRequest: ["GitPullRequestArrow"],
-  Lock: ["LockKeyhole"],
-  PencilLine: ["PenLine"],
+  AlertCircle: ['CircleAlert'],
+  AlertTriangle: ['TriangleAlert', 'TriangleAlertIcon'],
+  Check: ['CheckIcon'],
+  CheckCircle2: ['CircleCheck', 'CircleCheckIcon'],
+  ChevronDown: ['ChevronDownIcon'],
+  ChevronLeft: ['ChevronLeftIcon'],
+  ChevronRight: ['ChevronRightIcon'],
+  ChevronUp: ['ChevronUpIcon'],
+  CircleHelp: ['HelpCircle'],
+  Code2: ['CodeXml'],
+  Globe: ['Globe2'],
+  Image: ['ImageIcon'],
+  Info: ['InfoIcon'],
+  Layers: ['Layers3'],
+  Link2: ['Link'],
+  Loader2: ['Loader2Icon', 'LoaderCircle'],
+  MessageSquare: ['MessageSquareText'],
+  Minus: ['MinusIcon'],
+  MoreHorizontal: ['Ellipsis'],
+  PanelLeft: ['PanelLeftIcon'],
+  Search: ['SearchIcon'],
+  UserRound: ['User'],
+  X: ['XIcon'],
+  FilePlus: ['FilePlus2'],
+  Briefcase: ['BriefcaseBusiness'],
+  FilePen: ['FileEdit'],
+  FolderGit: ['FolderGit2'],
+  GitPullRequest: ['GitPullRequestArrow'],
+  Lock: ['LockKeyhole'],
+  PencilLine: ['PenLine'],
 };

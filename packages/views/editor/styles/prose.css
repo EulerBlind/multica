@@ -49,6 +49,7 @@
 }
 
 /* Headings — compact but with clear visual hierarchy */
+
 /* No negative tracking: Inter's optical-size axis already draws 24px in its
    display cut, which is tighter than the text cut. Weight stops at 600 so h1
    sits on the same weight as the issue title above it. */
@@ -395,11 +396,13 @@
   text-align: left;
   vertical-align: top;
   padding: var(--table-cell-padding, 0.5rem 0.75rem);
+
   /* Chinese text may break between any two characters, so a column of it
      reports a one-character minimum and gets squeezed to that whenever
      another column wants the space. */
   min-width: 6rem;
   font-size: var(--text-body);
+
   /* Match body-paragraph line-height. Tiptap wraps cell content in <p>
      (which carries 1.625); the readonly render keeps bare text in the cell,
      which otherwise inherits the host's text-body line-height (~1.43) and
@@ -501,7 +504,7 @@
 
 .rich-text-editor .rich-table-resize-handle:hover::after,
 .rich-text-editor .rich-table-resize-handle:focus-visible::after {
-  background: color-mix(in srgb, var(--brand) 60%, transparent);
+  background: color-mix(in sRGB, var(--brand) 60%, transparent);
 }
 
 .rich-text-editor .rich-table-resize-handle[data-resizing]::after {
@@ -537,7 +540,8 @@
 
 /* Blockquotes */
 .rich-text-editor blockquote {
-  border-left: var(--blockquote-border-width, 3px) solid
+  border-left:
+    var(--blockquote-border-width, 3px) solid
     var(--blockquote-border-color, color-mix(in srgb, var(--muted-foreground) 30%, transparent));
   padding-left: var(--blockquote-padding, 0.75rem);
   margin: 0.625rem 0;
@@ -562,7 +566,7 @@
 .rich-text-editor blockquote blockquote {
   margin-top: 0.25rem;
   margin-bottom: 0.25rem;
-  border-left-color: color-mix(in srgb, var(--muted-foreground) 15%, transparent);
+  border-left-color: color-mix(in sRGB, var(--muted-foreground) 15%, transparent);
 }
 
 /* Horizontal rules */

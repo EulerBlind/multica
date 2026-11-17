@@ -13,40 +13,46 @@
  * Run: node scripts/check-ui-radius-tokens.mjs
  */
 
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { extname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
-const repoRoot = resolve(import.meta.dirname, "..");
-const roots = ["apps/web", "apps/desktop", "apps/mobile", "packages/ui", "packages/views"];
-const extensions = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".mdx"]);
-const skippedDirectories = new Set(["node_modules", ".next", ".turbo", "dist", "build", "out"]);
-const radiusNames = ["xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl"];
-const directionalRadius = "(?:t|r|b|l|s|e|x|y|tl|tr|br|bl|ss|se|es|ee)";
+const repoRoot = resolve(import.meta.dirname, '..');
+const roots = ['apps/web', 'apps/desktop', 'apps/mobile', 'packages/ui', 'packages/views'];
+const extensions = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mdx']);
+const skippedDirectories = new Set(['node_modules', '.next', '.turbo', 'dist', 'build', 'out']);
+const radiusNames = ['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl'];
+const directionalRadius = '(?:t|r|b|l|s|e|x|y|tl|tr|br|bl|ss|se|es|ee)';
 const fixedCssLength = /^(?:\d+(?:\.\d+)?|\.\d+)(?:px|rem|em|%|cm|mm|in|pt|pc|q|vh|vw|vmin|vmax|ch|ex|lh|rlh|cap|ic)$/;
 
 const microGeometryAllowlist = new Set([
-  "apps/web/features/landing/components/features-section.tsx:rounded-[2px]",
-  "apps/web/features/landing/site/demo/hero-blocks.tsx:rounded-[2px]",
-  "apps/web/features/landing/site/demo/hero-blocks.tsx:rounded-t-[2px]",
-  "apps/web/features/landing/site/demo/mobile-visuals.tsx:rounded-[1px]",
-  "apps/web/features/landing/site/demo/mobile-visuals.tsx:rounded-[1.5px]",
-  "apps/web/features/landing/site/demo/mobile-visuals.tsx:rounded-[39px]",
-  "apps/web/features/landing/site/demo/mobile-visuals.tsx:rounded-[46px]",
-  "packages/ui/components/ui/chart.tsx:rounded-[2px]",
-  "packages/views/common/task-transcript/run-timeline.tsx:rounded-[3px]",
-  "packages/views/dashboard/components/errors-tab.tsx:rounded-[2px]",
-  "packages/views/issues/components/gantt-view.tsx:rounded-[2px]",
-  "packages/views/runtimes/components/charts/activity-heatmap.tsx:rounded-[2px]",
+  'apps/web/features/landing/components/features-section.tsx:rounded-[2px]',
+  'apps/web/features/landing/site/demo/hero-blocks.tsx:rounded-[2px]',
+  'apps/web/features/landing/site/demo/hero-blocks.tsx:rounded-t-[2px]',
+  'apps/web/features/landing/site/demo/mobile-visuals.tsx:rounded-[1px]',
+  'apps/web/features/landing/site/demo/mobile-visuals.tsx:rounded-[1.5px]',
+  'apps/web/features/landing/site/demo/mobile-visuals.tsx:rounded-[39px]',
+  'apps/web/features/landing/site/demo/mobile-visuals.tsx:rounded-[46px]',
+  'packages/ui/components/ui/chart.tsx:rounded-[2px]',
+  'packages/views/common/task-transcript/run-timeline.tsx:rounded-[3px]',
+  'packages/views/dashboard/components/errors-tab.tsx:rounded-[2px]',
+  'packages/views/issues/components/gantt-view.tsx:rounded-[2px]',
+  'packages/views/runtimes/components/charts/activity-heatmap.tsx:rounded-[2px]',
 ]);
 
 function walk(directory, files = []) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (entry.name.startsWith(".") || skippedDirectories.has(entry.name)) continue;
+    if (entry.name.startsWith('.') || skippedDirectories.has(entry.name)) {
+continue;
+}
     const path = join(directory, entry.name);
-    if (entry.isDirectory()) walk(path, files);
-    else if (extensions.has(extname(entry.name))) files.push(path);
+    if (entry.isDirectory()) {
+walk(path, files);
+}
+    else if (extensions.has(extname(entry.name))) {
+files.push(path);
+}
   }
   return files;
 }
@@ -62,13 +68,13 @@ function isStringSegment(node) {
 }
 
 function utilityName(token) {
-  const withoutVariant = token.slice(token.lastIndexOf(":") + 1);
-  return withoutVariant.replace(/^!/, "").replace(/!$/, "");
+  const withoutVariant = token.slice(token.lastIndexOf(':') + 1);
+  return withoutVariant.replace(/^!/, '').replace(/!$/, '');
 }
 
 export function radiusViolations(sourceText, filePath) {
   const source = ts.createSourceFile(filePath, sourceText, ts.ScriptTarget.Latest, true);
-  const relativePath = relative(repoRoot, filePath).split(sep).join("/");
+  const relativePath = relative(repoRoot, filePath).split(sep).join('/');
   const violations = [];
 
   const visit = (node) => {
@@ -101,7 +107,9 @@ export function radiusViolations(sourceText, filePath) {
 /** Ensure NativeWind resolves every named radius to the web token value. */
 export function radiusScaleViolations(webTokensSource, mobileRadiusTokens) {
   const baseMatch = webTokensSource.match(/--radius:\s*(\d+(?:\.\d+)?)rem\s*;/);
-  if (!baseMatch) return ["web base radius is missing"];
+  if (!baseMatch) {
+return ['web base radius is missing'];
+}
 
   const basePx = Number(baseMatch[1]) * 16;
   const violations = [];
@@ -114,7 +122,7 @@ export function radiusScaleViolations(webTokensSource, mobileRadiusTokens) {
       continue;
     }
 
-    const multiplier = declaration === "var(--radius)"
+    const multiplier = declaration === 'var(--radius)'
       ? 1
       : Number(declaration.match(
         /^calc\(var\(--radius\) \* (\d+(?:\.\d+)?)\)$/,
@@ -136,17 +144,19 @@ export function radiusScaleViolations(webTokensSource, mobileRadiusTokens) {
 function main() {
   const files = roots.flatMap((root) => walk(join(repoRoot, root)));
   const violations = files.flatMap((file) =>
-    radiusViolations(readFileSync(file, "utf8"), file),
+    radiusViolations(readFileSync(file, 'utf8'), file),
   );
 
   const scaleViolations = radiusScaleViolations(
-    readFileSync(join(repoRoot, "packages/ui/styles/tokens.css"), "utf8"),
-    JSON.parse(readFileSync(join(repoRoot, "apps/mobile/lib/radius-tokens.json"), "utf8")),
+    readFileSync(join(repoRoot, 'packages/ui/styles/tokens.css'), 'utf8'),
+    JSON.parse(readFileSync(join(repoRoot, 'apps/mobile/lib/radius-tokens.json'), 'utf8')),
   );
 
   if (scaleViolations.length > 0) {
     console.error(`Web/mobile radius scale drift (${scaleViolations.length})`);
-    for (const violation of scaleViolations) console.error(`  ${violation}`);
+    for (const violation of scaleViolations) {
+console.error(`  ${violation}`);
+}
   }
 
   if (violations.length > 0) {
@@ -157,13 +167,18 @@ function main() {
       );
     }
     console.error(
-      "\nUse a named `rounded-*` token. Add a narrowly scoped allowlist only for genuine data-visualization micro-geometry.",
+      '\nUse a named `rounded-*` token. Add a narrowly scoped allowlist only for ' +
+      'genuine data-visualization micro-geometry.',
     );
   }
 
-  if (scaleViolations.length > 0 || violations.length > 0) process.exit(1);
+  if (scaleViolations.length > 0 || violations.length > 0) {
+process.exit(1);
+}
 
   console.log(`UI radius tokens clean (${files.length} source files checked).`);
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main();
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+main();
+}

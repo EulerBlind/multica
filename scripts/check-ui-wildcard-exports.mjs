@@ -42,16 +42,16 @@
  * Run: node scripts/check-ui-wildcard-exports.mjs [repo-root]
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
-import ts from "typescript";
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
 
-const repoRoot = resolve(process.argv[2] ?? resolve(import.meta.dirname, ".."));
-const uiRoot = join(repoRoot, "packages", "ui");
-const pkgName = "@multica/ui";
+const repoRoot = resolve(process.argv[2] ?? resolve(import.meta.dirname, '..'));
+const uiRoot = join(repoRoot, 'packages', 'ui');
+const pkgName = '@multica/ui';
 
-const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
-const SKIP_DIRS = new Set(["node_modules", ".git", ".next", ".turbo", "out", "dist", "build"]);
+const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
+const SKIP_DIRS = new Set(['node_modules', '.git', '.next', '.turbo', 'out', 'dist', 'build']);
 
 /**
  * Module specifiers this file really depends on: static import/export,
@@ -76,7 +76,7 @@ function importedSpecifiers(sourceText, filePath) {
     } else if (
       ts.isCallExpression(node) &&
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require')) &&
       node.arguments.length > 0 &&
       ts.isStringLiteral(node.arguments[0])
     ) {
@@ -97,10 +97,14 @@ function importedSpecifiers(sourceText, filePath) {
 
 function walk(dir, out = []) {
   for (const dirent of readdirSync(dir, { withFileTypes: true })) {
-    if (dirent.name.startsWith(".")) continue;
+    if (dirent.name.startsWith('.')) {
+continue;
+}
     const full = join(dir, dirent.name);
     if (dirent.isDirectory()) {
-      if (!SKIP_DIRS.has(dirent.name)) walk(full, out);
+      if (!SKIP_DIRS.has(dirent.name)) {
+walk(full, out);
+}
     } else if (SOURCE_EXTENSIONS.some((ext) => dirent.name.endsWith(ext))) {
       out.push(full);
     }
@@ -113,24 +117,24 @@ function resolutionCandidates(base) {
   return [base, ...SOURCE_EXTENSIONS.flatMap((ext) => [`${base}${ext}`, join(base, `index${ext}`)])];
 }
 
-const manifest = JSON.parse(readFileSync(join(uiRoot, "package.json"), "utf8"));
+const manifest = JSON.parse(readFileSync(join(uiRoot, 'package.json'), 'utf8'));
 const exportEntries = Object.entries(manifest.exports ?? {});
 
 // Derived from the manifest rather than hard-coded: narrow a wildcard export
 // and this check narrows with it instead of going quietly stale.
 const wildcards = exportEntries
-  .filter(([subpath, target]) => subpath.includes("*") && String(target).includes("*"))
+  .filter(([subpath, target]) => subpath.includes('*') && String(target).includes('*'))
   .map(([subpath, target]) => {
-    const targetPath = String(target).replace(/^\.\//, "");
+    const targetPath = String(target).replace(/^\.\//, '');
     return {
-      dir: targetPath.slice(0, targetPath.lastIndexOf("/")),
-      extension: targetPath.slice(targetPath.lastIndexOf("*") + 1),
-      prefix: subpath.replace(/^\.\//, "").replace("*", ""),
+      dir: targetPath.slice(0, targetPath.lastIndexOf('/')),
+      extension: targetPath.slice(targetPath.lastIndexOf('*') + 1),
+      prefix: subpath.replace(/^\.\//, '').replace('*', ''),
     };
   });
 
 if (wildcards.length === 0) {
-  console.log("No wildcard exports in packages/ui — knip covers this workspace on its own.");
+  console.log('No wildcard exports in packages/ui — knip covers this workspace on its own.');
   process.exit(0);
 }
 
@@ -139,8 +143,8 @@ if (wildcards.length === 0) {
 // actually work.
 const exactExportTargets = new Set(
   exportEntries
-    .filter(([subpath, target]) => !subpath.includes("*") && !String(target).includes("*"))
-    .map(([, target]) => join(uiRoot, String(target).replace(/^\.\//, ""))),
+    .filter(([subpath, target]) => !subpath.includes('*') && !String(target).includes('*'))
+    .map(([, target]) => join(uiRoot, String(target).replace(/^\.\//, ''))),
 );
 
 const guarded = new Set();
@@ -152,9 +156,13 @@ for (const { dir, extension } of wildcards) {
     continue; // Exported directory does not exist yet.
   }
   for (const entry of entries) {
-    if (!entry.endsWith(extension)) continue;
+    if (!entry.endsWith(extension)) {
+continue;
+}
     const file = join(uiRoot, dir, entry);
-    if (statSync(file).isFile() && !exactExportTargets.has(file)) guarded.add(file);
+    if (statSync(file).isFile() && !exactExportTargets.has(file)) {
+guarded.add(file);
+}
   }
 }
 
@@ -164,18 +172,22 @@ const known = new Set(sourceFiles);
 /** Resolve one specifier from one importer to a guarded file, or null. */
 function resolveSpecifier(specifier, importer) {
   let base;
-  if (specifier.startsWith(".")) {
+  if (specifier.startsWith('.')) {
     base = resolve(dirname(importer), specifier);
   } else if (specifier === pkgName || specifier.startsWith(`${pkgName}/`)) {
     const subpath = specifier.slice(pkgName.length + 1);
-    const wildcard = wildcards.find((w) => subpath.startsWith(w.prefix) && w.prefix !== "");
-    if (!wildcard) return null;
+    const wildcard = wildcards.find((w) => subpath.startsWith(w.prefix) && w.prefix !== '');
+    if (!wildcard) {
+return null;
+}
     base = join(uiRoot, wildcard.dir, subpath.slice(wildcard.prefix.length));
   } else {
     return null; // A bare external package.
   }
   for (const candidate of resolutionCandidates(base)) {
-    if (known.has(candidate)) return candidate;
+    if (known.has(candidate)) {
+return candidate;
+}
   }
   return null;
 }
@@ -185,9 +197,11 @@ function resolveSpecifier(specifier, importer) {
 const imports = new Map();
 for (const file of sourceFiles) {
   const found = new Set();
-  for (const specifier of importedSpecifiers(readFileSync(file, "utf8"), file)) {
+  for (const specifier of importedSpecifiers(readFileSync(file, 'utf8'), file)) {
     const target = resolveSpecifier(specifier, file);
-    if (target !== null) found.add(target);
+    if (target !== null) {
+found.add(target);
+}
   }
   imports.set(file, found);
 }
@@ -208,21 +222,23 @@ const dead = [...guarded]
   // guarded so their imports cannot become new reachability roots.
   .filter((file) => !/\.test\.(ts|tsx)$/.test(file))
   .filter((file) => !reached.has(file))
-  .map((file) => relative(repoRoot, file).split(sep).join("/"))
+  .map((file) => relative(repoRoot, file).split(sep).join('/'))
   .sort();
 
 if (dead.length > 0) {
   console.error(`Unused files in packages/ui wildcard exports (${dead.length})`);
-  for (const file of dead) console.error(`  ${file}`);
+  for (const file of dead) {
+console.error(`  ${file}`);
+}
   console.error(
-    "\nNothing imports these. Delete them — shadcn components come back with" +
-      "\n`pnpm ui:add <name>`. If a file is genuinely entry-like, give it a" +
-      "\nnon-wildcard entry in packages/ui/package.json `exports`.",
+    '\nNothing imports these. Delete them — shadcn components come back with' +
+      '\n`pnpm ui:add <name>`. If a file is genuinely entry-like, give it a' +
+      '\nnon-wildcard entry in packages/ui/package.json `exports`.',
   );
   process.exit(1);
 }
 
 console.log(
   `packages/ui wildcard exports clean (${guarded.size} files under ` +
-    `${wildcards.map((w) => w.dir).join(", ")}).`,
+    `${wildcards.map((w) => w.dir).join(', ')}).`,
 );

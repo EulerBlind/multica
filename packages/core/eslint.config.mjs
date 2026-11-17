@@ -1,51 +1,55 @@
-import reactConfig from "@multica/eslint-config/react";
-import { ICON_LIBRARY_IMPORT_PATTERNS } from "@multica/eslint-config/base";
-import { NO_FULL_PAGE_NAVIGATION } from "@multica/eslint-config/full-page-navigation";
+import reactConfig from '@multica/eslint-config/react';
+import { ICON_LIBRARY_IMPORT_PATTERNS } from '@multica/eslint-config/base';
+import { NO_FULL_PAGE_NAVIGATION } from '@multica/eslint-config/full-page-navigation';
 
 // Package boundary (AGENTS.md): core is headless and runs unchanged in web,
 // desktop and SSR. No UI libraries, no react-dom, no next/*, no Web Storage
 // globals and no process.env outside tests — tests may stub env and storage.
 
 const UI_LIBRARIES = [
-  "react-dom",
-  "@multica/ui",
-  "@multica/views",
-  "@base-ui/react",
-  "@radix-ui",
-  "sonner",
-  "cmdk",
-  "recharts",
-  "next-themes",
+  'react-dom',
+  '@multica/ui',
+  '@multica/views',
+  '@base-ui/react',
+  '@radix-ui',
+  'sonner',
+  'cmdk',
+  'recharts',
+  'next-themes',
 ];
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const UI_LIBRARY_IMPORT_PATTERN = {
-  regex: `^(${UI_LIBRARIES.map(escape).join("|")})(/.*)?$`,
+  regex: `^(${UI_LIBRARIES.map(escape).join('|')})(/.*)?$`,
   message:
-    "packages/core is headless: no react-dom or UI libraries. Render in packages/ui or packages/views and pass UI into core through props or the platform layer.",
+    'packages/core is headless: no react-dom or UI libraries. Render in packages/ui or '
+      + 'packages/views and pass UI into core through props or the platform layer.',
 };
 const NEXT_IMPORT_PATTERN = {
-  regex: "^next(/.*)?$",
+  regex: '^next(/.*)?$',
   message:
-    "packages/core is shared by web and desktop: keep next/* in apps/web and have the app layer pass the value in.",
+    'packages/core is shared by web and desktop: keep next/* in apps/web and have the app layer pass the value in.',
 };
 
 const PROCESS_ENV = {
-  object: "process",
-  property: "env",
+  object: 'process',
+  property: 'env',
   message:
-    "packages/core must not read process.env. Have the app layer pass the value in (CoreProvider props or a function argument).",
+    'packages/core must not read process.env. Have the app layer pass the value in '
+      + '(CoreProvider props or a function argument).',
 };
 
 const WEB_STORAGE = [
   {
-    name: "localStorage",
+    name: 'localStorage',
     message:
-      "Persist through the StorageAdapter (platform/storage.ts or the adapter injected via CoreProvider), not localStorage directly.",
+      'Persist through the StorageAdapter (platform/storage.ts or the adapter injected via '
+        + 'CoreProvider), not localStorage directly.',
   },
   {
-    name: "sessionStorage",
+    name: 'sessionStorage',
     message:
-      "packages/core must not touch sessionStorage directly. Persist through the StorageAdapter, or have the app layer pass the value in.",
+      'packages/core must not touch sessionStorage directly. Persist through the '
+        + 'StorageAdapter, or have the app layer pass the value in.',
   },
 ];
 
@@ -54,12 +58,12 @@ const WEB_STORAGE = [
 const boundaryRules = (allowedStorage = []) => {
   const storage = WEB_STORAGE.filter((s) => !allowedStorage.includes(s.name));
   return {
-    "no-restricted-globals": ["error", ...storage],
-    "no-restricted-properties": [
-      "error",
+    'no-restricted-globals': ['error', ...storage],
+    'no-restricted-properties': [
+      'error',
       PROCESS_ENV,
       ...storage.flatMap(({ name, message }) =>
-        ["window", "globalThis", "self"].map((object) => ({
+        ['window', 'globalThis', 'self'].map((object) => ({
           object,
           property: name,
           message,
@@ -69,18 +73,18 @@ const boundaryRules = (allowedStorage = []) => {
   };
 };
 
-const TESTS = ["**/*.test.{ts,tsx}", "**/test/**", "**/vitest.config.*"];
+const TESTS = ['**/*.test.{ts,tsx}', '**/test/**', '**/vitest.config.*'];
 
 export default [
   ...reactConfig,
   {
-    files: ["**/*.{ts,tsx}"],
+    files: ['**/*.{ts,tsx}'],
     ignores: TESTS,
     rules: {
       ...boundaryRules(),
-      "no-restricted-syntax": ["error", NO_FULL_PAGE_NAVIGATION],
-      "no-restricted-imports": [
-        "error",
+      'no-restricted-syntax': ['error', NO_FULL_PAGE_NAVIGATION],
+      'no-restricted-imports': [
+        'error',
         {
           patterns: [
             ...ICON_LIBRARY_IMPORT_PATTERNS,
@@ -93,13 +97,13 @@ export default [
   },
   // The sanctioned `defaultStorage` adapter.
   {
-    files: ["platform/storage.ts"],
-    rules: boundaryRules(["localStorage"]),
+    files: ['platform/storage.ts'],
+    rules: boundaryRules(['localStorage']),
   },
   // Exception dedupe and theme safe mode are scoped to the browser tab
   // session, which the StorageAdapter cannot express.
   {
-    files: ["analytics/exception-dedupe.ts", "appearance/safe-mode.ts"],
-    rules: boundaryRules(["sessionStorage"]),
+    files: ['analytics/exception-dedupe.ts', 'appearance/safe-mode.ts'],
+    rules: boundaryRules(['sessionStorage']),
   },
 ];

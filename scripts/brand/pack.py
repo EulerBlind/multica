@@ -18,4 +18,11 @@ for name in ("light", "dark"):
     # One palette for every frame, taken from the finished mark, so the strokes never shimmer.
     palette = frames[-1].quantize(colors=64, method=Image.Quantize.MEDIANCUT)
     gif = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
-    gif[0].save(f"{root}/docs/assets/logo-{name}.gif", save_all=True, append_images=gif[1:], duration=33, optimize=True, disposal=1)
+    gif[0].save(
+        f"{root}/docs/assets/logo-{name}.gif",
+        save_all=True,
+        append_images=gif[1:],
+        duration=33,
+        optimize=True,
+        disposal=1,
+    )

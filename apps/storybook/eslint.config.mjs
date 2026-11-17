@@ -1,13 +1,13 @@
-import reactConfig from "@multica/eslint-config/react";
-import { NO_ROUND_CONTROLS } from "@multica/eslint-config/control-shape";
+import reactConfig from '@multica/eslint-config/react';
+import { NO_ROUND_CONTROLS } from '@multica/eslint-config/control-shape';
 
 export default [
-  { ignores: ["storybook-static/**"] },
+  { ignores: ['storybook-static/**'] },
   ...reactConfig,
   {
-    files: ["**/*.tsx"],
+    files: ['**/*.tsx'],
     rules: {
-      "no-restricted-syntax": ["error", NO_ROUND_CONTROLS],
+      'no-restricted-syntax': ['error', NO_ROUND_CONTROLS],
     },
   },
 ];

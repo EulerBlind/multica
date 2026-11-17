@@ -26,53 +26,53 @@
 // tests cover version derivation both as a pure string transform and as the
 // real `git describe` invocation against a throwaway repo.
 
-import { execFileSync, spawnSync } from "node:child_process";
-import { realpathSync, rmSync } from "node:fs";
-import { delimiter, dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { execFileSync, spawnSync } from 'node:child_process';
+import { realpathSync, rmSync } from 'node:fs';
+import { delimiter, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const desktopRoot = resolve(here, "..");
-const bundleCliScript = resolve(here, "bundle-cli.mjs");
-const bundleVoiceEngineScript = resolve(here, "bundle-voice-engine.mjs");
+const desktopRoot = resolve(here, '..');
+const bundleCliScript = resolve(here, 'bundle-cli.mjs');
+const bundleVoiceEngineScript = resolve(here, 'bundle-voice-engine.mjs');
 
 const PLATFORM_CONFIG = {
   mac: {
-    aliases: new Set(["--mac", "--macos", "-m"]),
-    builderFlag: "--mac",
-    runtimePlatform: "darwin",
-    label: "macOS",
+    aliases: new Set(['--mac', '--macos', '-m']),
+    builderFlag: '--mac',
+    runtimePlatform: 'darwin',
+    label: 'macOS',
   },
   win: {
-    aliases: new Set(["--win", "--windows", "-w"]),
-    builderFlag: "--win",
-    runtimePlatform: "win32",
-    label: "Windows",
+    aliases: new Set(['--win', '--windows', '-w']),
+    builderFlag: '--win',
+    runtimePlatform: 'win32',
+    label: 'Windows',
   },
   linux: {
-    aliases: new Set(["--linux", "-l"]),
-    builderFlag: "--linux",
-    runtimePlatform: "linux",
-    label: "Linux",
+    aliases: new Set(['--linux', '-l']),
+    builderFlag: '--linux',
+    runtimePlatform: 'linux',
+    label: 'Linux',
   },
 };
 
 const ARCH_FLAGS = new Map([
-  ["--x64", "x64"],
-  ["--arm64", "arm64"],
-  ["--ia32", "ia32"],
-  ["--armv7l", "armv7l"],
-  ["--universal", "universal"],
+  ['--x64', 'x64'],
+  ['--arm64', 'arm64'],
+  ['--ia32', 'ia32'],
+  ['--armv7l', 'armv7l'],
+  ['--universal', 'universal'],
 ]);
 
-const SUPPORTED_CLI_ARCHS = new Set(["x64", "arm64"]);
+const SUPPORTED_CLI_ARCHS = new Set(['x64', 'arm64']);
 const MAC_ALL_PLATFORM_TARGETS = [
-  { platform: "mac", arch: "arm64" },
-  { platform: "mac", arch: "x64" },
-  { platform: "win", arch: "x64" },
-  { platform: "win", arch: "arm64" },
-  { platform: "linux", arch: "x64" },
-  { platform: "linux", arch: "arm64" },
+  { platform: 'mac', arch: 'arm64' },
+  { platform: 'mac', arch: 'x64' },
+  { platform: 'win', arch: 'x64' },
+  { platform: 'win', arch: 'arm64' },
+  { platform: 'linux', arch: 'x64' },
+  { platform: 'linux', arch: 'arm64' },
 ];
 
 // Run a git subcommand with its arguments handed straight to the binary,
@@ -85,9 +85,9 @@ const MAC_ALL_PLATFORM_TARGETS = [
 // escaped to a GitHub Release.
 function git(args, cwd) {
   try {
-    return execFileSync("git", args, { encoding: "utf-8", cwd }).trim();
+    return execFileSync('git', args, { encoding: 'utf-8', cwd }).trim();
   } catch {
-    return "";
+    return '';
   }
 }
 
@@ -99,7 +99,9 @@ function git(args, cwd) {
  * and turns `--publish always` into ignored positional arguments.
  */
 export function stripLeadingSeparator(argv) {
-  if (argv.length > 0 && argv[0] === "--") return argv.slice(1);
+  if (argv.length > 0 && argv[0] === '--') {
+return argv.slice(1);
+}
   return argv;
 }
 
@@ -124,8 +126,10 @@ export function stripLeadingSeparator(argv) {
  * would otherwise form `0.0.0-0123456`, which is invalid semver.
  */
 export function normalizeGitVersion(raw) {
-  if (!raw) return null;
-  const stripped = raw.replace(/^v/, "");
+  if (!raw) {
+return null;
+}
+  const stripped = raw.replace(/^v/, '');
   // A real version begins with major.minor.patch. The bare commit hash
   // that `git describe --always` falls back to (no reachable tag) does not,
   // so coerce it to a 0.0.0 prerelease rather than passing it through.
@@ -143,12 +147,12 @@ export function normalizeGitVersion(raw) {
 // pattern reaches git as one literal argument regardless of platform (see the
 // git() note above for why a shell string breaks on Windows).
 export const DESCRIBE_ARGS = [
-  "describe",
-  "--tags",
-  "--match",
-  "v[0-9]*",
-  "--always",
-  "--dirty",
+  'describe',
+  '--tags',
+  '--match',
+  'v[0-9]*',
+  '--always',
+  '--dirty',
 ];
 
 // Exported (with an optional cwd) so tests can exercise the real describe
@@ -164,11 +168,11 @@ function uniqueOrdered(values) {
 
 export function envWithLocalBins(env = process.env, root = desktopRoot) {
   const pathKey =
-    Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
-  const existingPath = env[pathKey] ?? "";
+    Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
+  const existingPath = env[pathKey] ?? '';
   const localBins = uniqueOrdered([
-    resolve(root, "node_modules", ".bin"),
-    resolve(root, "..", "..", "node_modules", ".bin"),
+    resolve(root, 'node_modules', '.bin'),
+    resolve(root, '..', '..', 'node_modules', '.bin'),
   ]);
   const mergedPath = uniqueOrdered([
     ...localBins,
@@ -180,33 +184,51 @@ export function envWithLocalBins(env = process.env, root = desktopRoot) {
 }
 
 function hostPlatformKey(platform = process.platform) {
-  if (platform === "darwin") return "mac";
-  if (platform === "win32") return "win";
-  if (platform === "linux") return "linux";
+  if (platform === 'darwin') {
+return 'mac';
+}
+  if (platform === 'win32') {
+return 'win';
+}
+  if (platform === 'linux') {
+return 'linux';
+}
   throw new Error(`[package] unsupported host platform: ${platform}`);
 }
 
 function hostArchKey(arch = process.arch) {
-  if (SUPPORTED_CLI_ARCHS.has(arch)) return arch;
+  if (SUPPORTED_CLI_ARCHS.has(arch)) {
+return arch;
+}
   throw new Error(
     `[package] unsupported host architecture for Desktop CLI bundling: ${arch}`,
   );
 }
 
 function expandPlatformShorthand(token) {
-  if (!/^-[mwl]{2,}$/.test(token)) return null;
+  if (!/^-[mwl]{2,}$/.test(token)) {
+return null;
+}
   const expanded = [];
   for (const char of token.slice(1)) {
-    if (char === "m") expanded.push("mac");
-    if (char === "w") expanded.push("win");
-    if (char === "l") expanded.push("linux");
+    if (char === 'm') {
+expanded.push('mac');
+}
+    if (char === 'w') {
+expanded.push('win');
+}
+    if (char === 'l') {
+expanded.push('linux');
+}
   }
   return uniqueOrdered(expanded);
 }
 
 function platformKeyForToken(token) {
   for (const [platform, config] of Object.entries(PLATFORM_CONFIG)) {
-    if (config.aliases.has(token)) return platform;
+    if (config.aliases.has(token)) {
+return platform;
+}
   }
   return null;
 }
@@ -224,7 +246,7 @@ export function parsePackageArgs(argv) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
-    if (token === "--all-platforms") {
+    if (token === '--all-platforms') {
       allPlatforms = true;
       continue;
     }
@@ -238,7 +260,7 @@ export function parsePackageArgs(argv) {
     const platform = platformKeyForToken(token);
     if (platform) {
       requestedPlatforms.push(platform);
-      while (i + 1 < argv.length && !argv[i + 1].startsWith("-")) {
+      while (i + 1 < argv.length && !argv[i + 1].startsWith('-')) {
         platformTargets[platform].push(argv[i + 1]);
         i += 1;
       }
@@ -267,10 +289,10 @@ export function resolveBuildMatrix(parsed, platform = process.platform, arch = p
   if (parsed.allPlatforms) {
     if (parsed.requestedPlatforms.length > 0 || parsed.requestedArchs.length > 0) {
       throw new Error(
-        "[package] --all-platforms cannot be combined with explicit platform or arch flags",
+        '[package] --all-platforms cannot be combined with explicit platform or arch flags',
       );
     }
-    if (platform !== "darwin") {
+    if (platform !== 'darwin') {
       throw new Error(
         `[package] --all-platforms is only supported on macOS hosts (current: ${platform})`,
       );
@@ -290,8 +312,8 @@ export function resolveBuildMatrix(parsed, platform = process.platform, arch = p
   const unsupported = archs.filter((value) => !SUPPORTED_CLI_ARCHS.has(value));
   if (unsupported.length > 0) {
     throw new Error(
-      `[package] unsupported Desktop CLI architecture(s): ${unsupported.join(", ")}. ` +
-        "Use --x64 or --arm64.",
+      `[package] unsupported Desktop CLI architecture(s): ${unsupported.join(', ')}. ` +
+        'Use --x64 or --arm64.',
     );
   }
 
@@ -318,19 +340,23 @@ export function builderArgsForTarget(
   } = {},
 ) {
   const builderArgs = [];
-  if (version) builderArgs.push(`-c.extraMetadata.version=${version}`);
-  if (disableMacNotarize) builderArgs.push("-c.mac.notarize=false");
+  if (version) {
+builderArgs.push(`-c.extraMetadata.version=${version}`);
+}
+  if (disableMacNotarize) {
+builderArgs.push('-c.mac.notarize=false');
+}
   builderArgs.push(PLATFORM_CONFIG[target.platform].builderFlag);
   const requestedTargets = parsed.platformTargets[target.platform];
   if (
-    target.platform === "linux" &&
-    hostPlatform !== "linux" &&
+    target.platform === 'linux' &&
+    hostPlatform !== 'linux' &&
     requestedTargets.length === 0
   ) {
     // electron-builder only guarantees AppImage/Snap when cross-building
     // Linux from macOS/Windows. Keep `package:all` portable by defaulting
     // to AppImage unless the caller explicitly requests Linux targets.
-    builderArgs.push("AppImage");
+    builderArgs.push('AppImage');
   } else {
     builderArgs.push(...requestedTargets);
   }
@@ -347,11 +373,11 @@ export function builderArgsForTarget(
   // Windows and arm64 macOS feeds unchanged for installed clients, and route
   // the additional architectures to explicit channels. updater.ts pins the
   // matching channel at runtime.
-  if (target.platform === "win" && target.arch === "arm64") {
-    builderArgs.push("-c.publish.channel=latest-arm64");
+  if (target.platform === 'win' && target.arch === 'arm64') {
+    builderArgs.push('-c.publish.channel=latest-arm64');
   }
-  if (target.platform === "mac" && target.arch === "x64") {
-    builderArgs.push("-c.publish.channel=latest-x64");
+  if (target.platform === 'mac' && target.arch === 'x64') {
+    builderArgs.push('-c.publish.channel=latest-x64');
   }
   return builderArgs;
 }
@@ -361,7 +387,7 @@ function main() {
   const parsed = parsePackageArgs(passthrough);
   const buildMatrix = resolveBuildMatrix(parsed);
   console.log(
-    `[package] build matrix → ${buildMatrix.map(formatTarget).join(", ")}`,
+    `[package] build matrix → ${buildMatrix.map(formatTarget).join(', ')}`,
   );
 
   // Step 0: start every release from an empty output directory. Stale
@@ -371,7 +397,7 @@ function main() {
   // cross-arch contamination that broke the Intel DMG, because the first
   // arch writes into dist/ mid-run before the next arch is packaged; the
   // `!dist/**` files exclusion is what actually guarantees isolation.
-  const distDir = resolve(desktopRoot, "dist");
+  const distDir = resolve(desktopRoot, 'dist');
   rmSync(distDir, { recursive: true, force: true });
   console.log(`[package] cleaned output dir → ${distDir}`);
 
@@ -389,15 +415,15 @@ function main() {
   // with `ENOENT`. On POSIX hosts the shim is a real executable so going
   // through the shell is harmless. See
   // https://nodejs.org/api/child_process.html#spawning-bat-and-cmd-files-on-windows
-  const viteResult = spawnSync("electron-vite", ["build"], {
-    stdio: "inherit",
+  const viteResult = spawnSync('electron-vite', ['build'], {
+    stdio: 'inherit',
     cwd: desktopRoot,
     env: envWithLocalBins(),
     shell: true,
   });
   if (viteResult.error) {
     console.error(
-      "[package] failed to spawn electron-vite:",
+      '[package] failed to spawn electron-vite:',
       viteResult.error.message,
     );
     process.exit(1);
@@ -412,15 +438,15 @@ function main() {
     console.log(`[package] Desktop version → ${version} (from git describe)`);
   } else {
     console.warn(
-      "[package] could not derive version from git; falling back to package.json",
+      '[package] could not derive version from git; falling back to package.json',
     );
   }
 
   const disableMacNotarize = !process.env.APPLE_TEAM_ID;
   if (disableMacNotarize) {
     console.warn(
-      "[package] APPLE_TEAM_ID not set — skipping notarization (local dev build). " +
-        "Set APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID for a release build.",
+      '[package] APPLE_TEAM_ID not set — skipping notarization (local dev build). ' +
+        'Set APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID for a release build.',
     );
   }
 
@@ -431,33 +457,33 @@ function main() {
   for (const target of buildMatrix) {
     console.log(`[package] bundling CLI → ${formatTarget(target)}`);
     execFileSync(
-      "node",
+      'node',
       [
         bundleCliScript,
-        "--target-platform",
+        '--target-platform',
         PLATFORM_CONFIG[target.platform].runtimePlatform,
-        "--target-arch",
+        '--target-arch',
         target.arch,
       ],
       {
-        stdio: "inherit",
+        stdio: 'inherit',
         cwd: desktopRoot,
       },
     );
 
     console.log(`[package] bundling voice engine → ${formatTarget(target)}`);
     execFileSync(
-      "node",
+      'node',
       [
         bundleVoiceEngineScript,
-        "--target-platform",
+        '--target-platform',
         PLATFORM_CONFIG[target.platform].runtimePlatform,
-        "--target-arch",
+        '--target-arch',
         target.arch,
-        "--required",
+        '--required',
       ],
       {
-        stdio: "inherit",
+        stdio: 'inherit',
         cwd: desktopRoot,
       },
     );
@@ -471,8 +497,8 @@ function main() {
     // Step 4: invoke electron-builder for the current target only.
     // `shell: true` for the same Windows `.cmd` shim reason as the
     // electron-vite invocation above.
-    const result = spawnSync("electron-builder", builderArgs, {
-      stdio: "inherit",
+    const result = spawnSync('electron-builder', builderArgs, {
+      stdio: 'inherit',
       cwd: desktopRoot,
       env: envWithLocalBins(),
       shell: true,
@@ -480,7 +506,7 @@ function main() {
 
     if (result.error) {
       console.error(
-        "[package] failed to spawn electron-builder:",
+        '[package] failed to spawn electron-builder:',
         result.error.message,
       );
       process.exit(1);

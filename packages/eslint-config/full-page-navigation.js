@@ -11,7 +11,7 @@
 // Exported for `no-restricted-syntax`, whose options flat config replaces
 // wholesale: a package that sets its own entries must list this one again.
 
-const GLOBAL = "/^(window|document|globalThis|self)$/";
+const GLOBAL = '/^(window|document|globalThis|self)$/';
 const LOCATION = `:matches(Identifier[name='location'], MemberExpression[object.name=${GLOBAL}][property.name='location'])`;
 
 export const NO_FULL_PAGE_NAVIGATION = {
@@ -19,7 +19,10 @@ export const NO_FULL_PAGE_NAVIGATION = {
     `AssignmentExpression > MemberExpression.left[property.name='href']:has(> ${LOCATION}.object)`,
     `AssignmentExpression > MemberExpression.left[object.name=${GLOBAL}][property.name='location']`,
     `CallExpression > MemberExpression.callee[property.name=/^(assign|replace)$/]:has(> ${LOCATION}.object)`,
-  ].join(", "),
+  ].join(', '),
   message:
-    "Full-page navigation is silently blocked on Desktop once it leaves the app. Open an external URL with openExternal from packages/views/platform/open-external (`webTarget: \"same-tab\"` keeps the web tab); move within the app with the navigation adapter (useNavigation). A deliberate full-page navigation takes an inline disable that says why.",
+    'Full-page navigation is silently blocked on Desktop once it leaves the app. Open an '
+      + 'external URL with openExternal from packages/views/platform/open-external '
+      + '(`webTarget: "same-tab"` keeps the web tab); move within the app with the navigation '
+      + 'adapter (useNavigation). A deliberate full-page navigation takes an inline disable that says why.',
 };

@@ -13,18 +13,18 @@
 // unavailable and everything else works. `--required` (package builds) makes
 // a failure fatal so a release never ships without it.
 
-import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { execFileSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const desktopRoot = resolve(here, "..");
-const destDir = join(desktopRoot, "resources", "voice-engine");
+const desktopRoot = resolve(here, '..');
+const destDir = join(desktopRoot, 'resources', 'voice-engine');
 const NATIVE_FILE = /\.(node|dylib|dll|so(\.\d+)*)$/;
-const SUPPORTED = new Set(["darwin-x64", "darwin-arm64", "win-x64", "win-arm64", "linux-x64", "linux-arm64"]);
+const SUPPORTED = new Set(['darwin-x64', 'darwin-arm64', 'win-x64', 'win-arm64', 'linux-x64', 'linux-arm64']);
 
 // The npm packages carry no license files, so the binaries ship with this.
 const NOTICES = `Third-party software in this directory
@@ -65,20 +65,22 @@ function argValue(flag, fallback) {
   return index === -1 ? fallback : process.argv[index + 1];
 }
 
-const platform = argValue("--target-platform", process.platform);
-const arch = argValue("--target-arch", process.arch);
-const required = process.argv.includes("--required");
-const target = `${platform === "win32" ? "win" : platform}-${arch}`;
+const platform = argValue('--target-platform', process.platform);
+const arch = argValue('--target-arch', process.arch);
+const required = process.argv.includes('--required');
+const target = `${platform === 'win32' ? 'win' : platform}-${arch}`;
 const pkg = `sherpa-onnx-${target}`;
 
 async function installedPackageDir(version) {
-  const require = createRequire(join(desktopRoot, "package.json"));
-  const searchFrom = [desktopRoot, dirname(require.resolve("sherpa-onnx-node/package.json"))];
+  const require = createRequire(join(desktopRoot, 'package.json'));
+  const searchFrom = [desktopRoot, dirname(require.resolve('sherpa-onnx-node/package.json'))];
   for (const base of searchFrom) {
     try {
-      const manifest = createRequire(join(base, "package.json")).resolve(`${pkg}/package.json`);
-      const { version: found } = JSON.parse(await readFile(manifest, "utf8"));
-      if (found === version) return dirname(manifest);
+      const manifest = createRequire(join(base, 'package.json')).resolve(`${pkg}/package.json`);
+      const { version: found } = JSON.parse(await readFile(manifest, 'utf8'));
+      if (found === version) {
+return dirname(manifest);
+}
     } catch {
       // Not installed for this platform; fetch it below.
     }
@@ -87,30 +89,36 @@ async function installedPackageDir(version) {
 }
 
 async function fetchedPackageDir(version) {
-  const scratch = await mkdtemp(join(tmpdir(), "voice-engine-"));
-  const npm = process.platform === "win32" ? "npm.cmd" : "npm";
-  const tarball = execFileSync(npm, ["pack", `${pkg}@${version}`, "--silent", "--pack-destination", scratch], {
-    encoding: "utf8",
-    shell: process.platform === "win32",
+  const scratch = await mkdtemp(join(tmpdir(), 'voice-engine-'));
+  const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const tarball = execFileSync(npm, ['pack', `${pkg}@${version}`, '--silent', '--pack-destination', scratch], {
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
   })
     .trim()
-    .split("\n")
+    .split('\n')
     .pop();
-  execFileSync("tar", ["-xzf", join(scratch, tarball), "-C", scratch]);
-  return join(scratch, "package");
+  execFileSync('tar', ['-xzf', join(scratch, tarball), '-C', scratch]);
+  return join(scratch, 'package');
 }
 
 async function main() {
-  if (!SUPPORTED.has(target)) throw new Error(`no speech engine for ${target}`);
-  const require = createRequire(join(desktopRoot, "package.json"));
-  const { version } = JSON.parse(await readFile(require.resolve("sherpa-onnx-node/package.json"), "utf8"));
+  if (!SUPPORTED.has(target)) {
+throw new Error(`no speech engine for ${target}`);
+}
+  const require = createRequire(join(desktopRoot, 'package.json'));
+  const { version } = JSON.parse(await readFile(require.resolve('sherpa-onnx-node/package.json'), 'utf8'));
   const sourceDir = (await installedPackageDir(version)) ?? (await fetchedPackageDir(version));
   const files = (await readdir(sourceDir)).filter((name) => NATIVE_FILE.test(name));
-  if (!files.includes("sherpa-onnx.node")) throw new Error(`${pkg}@${version} has no sherpa-onnx.node`);
+  if (!files.includes('sherpa-onnx.node')) {
+throw new Error(`${pkg}@${version} has no sherpa-onnx.node`);
+}
   await rm(destDir, { recursive: true, force: true });
   await mkdir(destDir, { recursive: true });
-  for (const name of files) await copyFile(join(sourceDir, name), join(destDir, name));
-  await writeFile(join(destDir, "THIRD_PARTY_NOTICES.txt"), NOTICES);
+  for (const name of files) {
+await copyFile(join(sourceDir, name), join(destDir, name));
+}
+  await writeFile(join(destDir, 'THIRD_PARTY_NOTICES.txt'), NOTICES);
   console.log(`[bundle-voice-engine] ${pkg}@${version} → resources/voice-engine (${files.length} files)`);
 }
 

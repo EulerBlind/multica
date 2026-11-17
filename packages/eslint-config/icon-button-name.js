@@ -15,28 +15,30 @@
 // Registered by the shared React config, so every package that extends it
 // gets the rule without repeating it.
 
-const NAME_ATTRIBUTES = new Set(["aria-label", "aria-labelledby"]);
+const NAME_ATTRIBUTES = new Set(['aria-label', 'aria-labelledby']);
 const SR_ONLY = /(^|\s)sr-only(\s|$)/;
-const ICONS_MODULE = "@multica/ui/icons";
+const ICONS_MODULE = '@multica/ui/icons';
 
 function attributeName(attr) {
-  return attr.type === "JSXAttribute" && attr.name.type === "JSXIdentifier"
+  return attr.type === 'JSXAttribute' && attr.name.type === 'JSXIdentifier'
     ? attr.name.name
     : null;
 }
 
 function stringsIn(node) {
-  if (!node) return [];
+  if (!node) {
+return [];
+}
   switch (node.type) {
-    case "Literal":
-      return typeof node.value === "string" ? [node.value] : [];
-    case "TemplateLiteral":
+    case 'Literal':
+      return typeof node.value === 'string' ? [node.value] : [];
+    case 'TemplateLiteral':
       return node.quasis.map((q) => q.value.raw);
-    case "JSXExpressionContainer":
+    case 'JSXExpressionContainer':
       return stringsIn(node.expression);
-    case "ConditionalExpression":
+    case 'ConditionalExpression':
       return [...stringsIn(node.consequent), ...stringsIn(node.alternate)];
-    case "LogicalExpression":
+    case 'LogicalExpression':
       return [...stringsIn(node.left), ...stringsIn(node.right)];
     default:
       return [];
@@ -44,41 +46,41 @@ function stringsIn(node) {
 }
 
 function isIconSize(opening) {
-  const size = opening.attributes.find((a) => attributeName(a) === "size");
-  return !!size && stringsIn(size.value).some((s) => s.startsWith("icon"));
+  const size = opening.attributes.find((a) => attributeName(a) === 'size');
+  return !!size && stringsIn(size.value).some((s) => s.startsWith('icon'));
 }
 
 function namesItself(opening) {
   return opening.attributes.some(
-    (a) => a.type === "JSXSpreadAttribute" || NAME_ATTRIBUTES.has(attributeName(a)),
+    (a) => a.type === 'JSXSpreadAttribute' || NAME_ATTRIBUTES.has(attributeName(a)),
   );
 }
 
 function isSrOnly(opening) {
-  const className = opening.attributes.find((a) => attributeName(a) === "className");
+  const className = opening.attributes.find((a) => attributeName(a) === 'className');
   return !!className && stringsIn(className.value).some((s) => SR_ONLY.test(s));
 }
 
 function mayRenderText(node) {
   switch (node.type) {
-    case "JSXText":
+    case 'JSXText':
       return /\S/.test(node.value);
-    case "JSXElement":
+    case 'JSXElement':
       return isSrOnly(node.openingElement) || node.children.some(mayRenderText);
-    case "JSXFragment":
+    case 'JSXFragment':
       return node.children.some(mayRenderText);
-    case "JSXExpressionContainer":
+    case 'JSXExpressionContainer':
       return mayRenderText(node.expression);
-    case "JSXEmptyExpression":
+    case 'JSXEmptyExpression':
       return false;
-    case "ConditionalExpression":
+    case 'ConditionalExpression':
       return mayRenderText(node.consequent) || mayRenderText(node.alternate);
-    case "LogicalExpression":
-      return (node.operator !== "&&" && mayRenderText(node.left)) || mayRenderText(node.right);
-    case "Literal":
-      return node.value !== null && typeof node.value !== "boolean" && String(node.value).trim() !== "";
-    case "Identifier":
-      return node.name !== "undefined";
+    case 'LogicalExpression':
+      return (node.operator !== '&&' && mayRenderText(node.left)) || mayRenderText(node.right);
+    case 'Literal':
+      return node.value !== null && typeof node.value !== 'boolean' && String(node.value).trim() !== '';
+    case 'Identifier':
+      return node.name !== 'undefined';
     default:
       return true;
   }
@@ -87,18 +89,24 @@ function mayRenderText(node) {
 // The element whose `render` prop is this Button, e.g. a TooltipTrigger.
 function renderHost(element) {
   let node = element;
-  while (node.parent.type === "ConditionalExpression" || node.parent.type === "LogicalExpression") {
+  while (node.parent.type === 'ConditionalExpression' || node.parent.type === 'LogicalExpression') {
     node = node.parent;
   }
   const container = node.parent;
-  if (container.type !== "JSXExpressionContainer") return null;
+  if (container.type !== 'JSXExpressionContainer') {
+return null;
+}
   const attr = container.parent;
-  if (attr.type !== "JSXAttribute" || attributeName(attr) !== "render") return null;
+  if (attr.type !== 'JSXAttribute' || attributeName(attr) !== 'render') {
+return null;
+}
   return attr.parent.parent;
 }
 
 function isNamed(element) {
-  if (namesItself(element.openingElement) || element.children.some(mayRenderText)) return true;
+  if (namesItself(element.openingElement) || element.children.some(mayRenderText)) {
+return true;
+}
   const host = renderHost(element);
   return !!host && (namesItself(host.openingElement) || host.children.some(mayRenderText));
 }
@@ -107,9 +115,11 @@ function importedIcons(program) {
   const names = new Set();
   const namespaces = new Set();
   for (const statement of program.body) {
-    if (statement.type !== "ImportDeclaration" || statement.source.value !== ICONS_MODULE) continue;
+    if (statement.type !== 'ImportDeclaration' || statement.source.value !== ICONS_MODULE) {
+continue;
+}
     for (const specifier of statement.specifiers) {
-      (specifier.type === "ImportNamespaceSpecifier" ? namespaces : names).add(specifier.local.name);
+      (specifier.type === 'ImportNamespaceSpecifier' ? namespaces : names).add(specifier.local.name);
     }
   }
   return { names, namespaces };
@@ -117,10 +127,12 @@ function importedIcons(program) {
 
 function isIcon(opening, icons) {
   const { name } = opening;
-  if (name.type === "JSXIdentifier") return icons.names.has(name.name);
+  if (name.type === 'JSXIdentifier') {
+return icons.names.has(name.name);
+}
   return (
-    name.type === "JSXMemberExpression" &&
-    name.object.type === "JSXIdentifier" &&
+    name.type === 'JSXMemberExpression' &&
+    name.object.type === 'JSXIdentifier' &&
     icons.namespaces.has(name.object.name)
   );
 }
@@ -129,49 +141,54 @@ function isIcon(opening, icons) {
 // "other" when it may show anything else.
 function iconContent(nodes, icons) {
   const kinds = nodes.map((node) => contentKind(node, icons));
-  if (kinds.includes("other")) return "other";
-  return kinds.includes("icon") ? "icon" : "empty";
+  if (kinds.includes('other')) {
+return 'other';
+}
+  return kinds.includes('icon') ? 'icon' : 'empty';
 }
 
 function contentKind(node, icons) {
   switch (node.type) {
-    case "JSXText":
-      return /\S/.test(node.value) ? "other" : "empty";
-    case "JSXElement":
-      return isIcon(node.openingElement, icons) ? "icon" : "other";
-    case "JSXFragment":
+    case 'JSXText':
+      return /\S/.test(node.value) ? 'other' : 'empty';
+    case 'JSXElement':
+      return isIcon(node.openingElement, icons) ? 'icon' : 'other';
+    case 'JSXFragment':
       return iconContent(node.children, icons);
-    case "JSXExpressionContainer":
+    case 'JSXExpressionContainer':
       return contentKind(node.expression, icons);
-    case "JSXEmptyExpression":
-      return "empty";
-    case "ConditionalExpression":
+    case 'JSXEmptyExpression':
+      return 'empty';
+    case 'ConditionalExpression':
       return iconContent([node.consequent, node.alternate], icons);
-    case "LogicalExpression":
-      return iconContent(node.operator === "&&" ? [node.right] : [node.left, node.right], icons);
-    case "Literal":
-      return node.value === null || typeof node.value === "boolean" || node.value === "" ? "empty" : "other";
-    case "Identifier":
-      return node.name === "undefined" ? "empty" : "other";
+    case 'LogicalExpression':
+      return iconContent(node.operator === '&&' ? [node.right] : [node.left, node.right], icons);
+    case 'Literal':
+      return node.value === null || typeof node.value === 'boolean' || node.value === '' ? 'empty' : 'other';
+    case 'Identifier':
+      return node.name === 'undefined' ? 'empty' : 'other';
     default:
-      return "other";
+      return 'other';
   }
 }
 
 function isIconOnlyNativeButton(element, icons) {
   const host = renderHost(element);
   const content = host ? [...element.children, ...host.children] : element.children;
-  return iconContent(content, icons) === "icon";
+  return iconContent(content, icons) === 'icon';
 }
 
 const iconButtonName = {
   meta: {
-    type: "problem",
-    docs: { description: "Require an accessible name on icon-size Buttons and icon-only native buttons." },
+    type: 'problem',
+    docs: { description: 'Require an accessible name on icon-size Buttons and icon-only native buttons.' },
     schema: [],
     messages: {
       unnamed:
-        "Icon-only Button has no accessible name: screen readers announce a bare \"button\" and tests can't find it by role. Use IconButton from @multica/ui/components/common/icon-button — its `label` sets the name and the tooltip. In a row that repeats, keep the Button, add `aria-label`, and show the tooltip with DeferredTooltip.",
+        'Icon-only Button has no accessible name: screen readers announce a bare "button" and tests ' +
+        `can't find it by role. Use IconButton from @multica/ui/components/common/icon-button — its ` +
+        '\`label\` sets the name and the tooltip. In a row that repeats, keep the Button, add ' +
+        '\`aria-label\`, and show the tooltip with DeferredTooltip.',
     },
   },
   create(context) {
@@ -182,20 +199,26 @@ const iconButtonName = {
       },
       JSXElement(node) {
         const opening = node.openingElement;
-        if (opening.name.type !== "JSXIdentifier") return;
-        if (opening.name.name === "Button") {
-          if (!isIconSize(opening)) return;
-        } else if (opening.name.name !== "button" || !isIconOnlyNativeButton(node, icons)) {
+        if (opening.name.type !== 'JSXIdentifier') {
+return;
+}
+        if (opening.name.name === 'Button') {
+          if (!isIconSize(opening)) {
+return;
+}
+        } else if (opening.name.name !== 'button' || !isIconOnlyNativeButton(node, icons)) {
           return;
         }
-        if (isNamed(node)) return;
-        context.report({ node: opening, messageId: "unnamed" });
+        if (isNamed(node)) {
+return;
+}
+        context.report({ node: opening, messageId: 'unnamed' });
       },
     };
   },
 };
 
 export default {
-  meta: { name: "@multica/eslint-config/a11y" },
-  rules: { "icon-button-name": iconButtonName },
+  meta: { name: '@multica/eslint-config/a11y' },
+  rules: { 'icon-button-name': iconButtonName },
 };

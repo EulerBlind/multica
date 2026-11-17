@@ -12,13 +12,13 @@
 // running a model through `make up C=daemon`. Every run adds new sessions and
 // issues and then exits; nothing keeps running.
 
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
-const KINDS = ["chat", "builder", "issue"];
-const FIXTURE_DAEMON_ID = "dev-fixtures";
-const FIXTURE_AGENT_NAME = "Fixture Agent";
+const KINDS = ['chat', 'builder', 'issue'];
+const FIXTURE_DAEMON_ID = 'dev-fixtures';
+const FIXTURE_AGENT_NAME = 'Fixture Agent';
 
 const USAGE = `Usage: node scripts/dev-fixtures.mjs <all | chat | builder | issue>... [--json]
 
@@ -39,29 +39,43 @@ function parseCli(argv) {
   const kinds = new Set();
   let json = false;
   for (const arg of argv) {
-    if (arg === "-h" || arg === "--help") {
+    if (arg === '-h' || arg === '--help') {
       console.log(USAGE);
       process.exit(0);
-    } else if (arg === "--json") json = true;
-    else if (arg === "all") KINDS.forEach((kind) => kinds.add(kind));
-    else if (KINDS.includes(arg)) kinds.add(arg);
-    else fail(`unknown argument ${arg}\n\n${USAGE}`);
+    } else if (arg === '--json') {
+json = true;
+}
+    else if (arg === 'all') {
+KINDS.forEach((kind) => kinds.add(kind));
+}
+    else if (KINDS.includes(arg)) {
+kinds.add(arg);
+}
+    else {
+fail(`unknown argument ${arg}\n\n${USAGE}`);
+}
   }
-  if (kinds.size === 0) fail(`name at least one fixture.\n\n${USAGE}`);
+  if (kinds.size === 0) {
+fail(`name at least one fixture.\n\n${USAGE}`);
+}
   return { kinds: KINDS.filter((kind) => kinds.has(kind)), json };
 }
 
 function loadProfile(env) {
-  if (!env.MULTICA_DEV_PROFILE) fail("MULTICA_DEV_PROFILE is not set; run this through `make env-exec`.");
-  const home = env.MULTICA_DEV_PROFILES_HOME || join(homedir(), ".multica", "profiles");
-  const file = join(home, env.MULTICA_DEV_PROFILE, "config.json");
+  if (!env.MULTICA_DEV_PROFILE) {
+fail('MULTICA_DEV_PROFILE is not set; run this through `make env-exec`.');
+}
+  const home = env.MULTICA_DEV_PROFILES_HOME || join(homedir(), '.multica', 'profiles');
+  const file = join(home, env.MULTICA_DEV_PROFILE, 'config.json');
   let config;
   try {
-    config = JSON.parse(readFileSync(file, "utf8"));
+    config = JSON.parse(readFileSync(file, 'utf8'));
   } catch (error) {
     fail(`could not read ${file}: ${error.message}\nRun \`make up\` first; it signs the profile in.`);
   }
-  if (!config.token || !config.workspace_id) fail(`${file} has no token or workspace; re-run \`make up\`.`);
+  if (!config.token || !config.workspace_id) {
+fail(`${file} has no token or workspace; re-run \`make up\`.`);
+}
   return {
     apiUrl: env.PORT ? `http://localhost:${env.PORT}` : config.server_url,
     appUrl: env.FRONTEND_PORT ? `http://localhost:${env.FRONTEND_PORT}` : config.app_url,
@@ -75,14 +89,16 @@ function client({ apiUrl, token, workspaceId }) {
     const response = await fetch(`${apiUrl}${path}`, {
       method,
       headers: {
-        "Content-Type": "application/json",
+        'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
-        "X-Workspace-ID": workspaceId,
+        'X-Workspace-ID': workspaceId,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();
-    if (!response.ok) throw new Error(`${method} ${path} → ${response.status} ${text.slice(0, 300)}`);
+    if (!response.ok) {
+throw new Error(`${method} ${path} → ${response.status} ${text.slice(0, 300)}`);
+}
     return text ? JSON.parse(text) : null;
   };
 }
@@ -92,8 +108,9 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 // --------------------------------------------------------------- content ---
 
 const LONG_LOG_LINE =
-  "2026-11-09T06:48:19.632113Z WARN  daemon/claim runtime=4f1c2a7e-0b8d-4c55-9a51-2f0f7a3c9e10 task=0193c2d4-5b6a-7e8f-9a0b-1c2d3e4f5a6b " +
-  "agent=fixture-agent attempt=3 elapsed_ms=48213 queue_depth=17 lease_expires_at=2026-11-09T06:53:19Z " +
+  '2026-11-09T06:48:19.632113Z WARN  daemon/claim ' +
+  'runtime=4f1c2a7e-0b8d-4c55-9a51-2f0f7a3c9e10 task=0193c2d4-5b6a-7e8f-9a0b-1c2d3e4f5a6b ' +
+  'agent=fixture-agent attempt=3 elapsed_ms=48213 queue_depth=17 lease_expires_at=2026-11-09T06:53:19Z ' +
   'reason="prepare lease extended twice; workspace checkout still copying node_modules from cache /Users/dev/multica_workspaces/dev/4f1c2a7e/workdir"';
 
 const WIDE_TABLE = `| Runtime | Provider | Region | p50 latency | p95 latency | Error rate | Tasks / day | Queue depth | Last deploy | Owner |
@@ -136,23 +153,29 @@ Next steps:
 3. Re-check the p95 after the next deploy.`;
 
 const CHAT_PROMPT =
-  "Compare our runtimes over the last day: latency, error rate and queue depth. Show me a table, the code path behind slow claims, and one raw log line.";
+  'Compare our runtimes over the last day: latency, error rate and queue depth. '
+  + 'Show me a table, the code path behind slow claims, and one raw log line.';
 
 const BUILDER_PROMPT =
-  "I want an agent that watches our runtimes, flags the slow ones with a latency table, and proposes a fix with the relevant code.";
+  'I want an agent that watches our runtimes, flags the slow ones with a latency table, '
+  + 'and proposes a fix with the relevant code.';
 
 const BUILDER_DRAFT = {
-  name: "Runtime Watch",
-  description: "Flags slow or failing runtimes with a latency table and proposes a concrete fix.",
+  name: 'Runtime Watch',
+  description: 'Flags slow or failing runtimes with a latency table and proposes a concrete fix.',
   instructions:
-    "## Role\nYou watch the workspace's runtimes and report the ones that are slow or failing.\n\n## Workflow\n1. Compare p50, p95, error rate and queue depth across runtimes.\n2. Present the comparison as a table.\n3. Point at the code path or configuration behind the outlier.\n\n## Output\nA short summary, the table, and numbered next steps.",
+    '## Role\nYou watch the workspace\'s runtimes and report the ones that are slow or failing.\n\n'
+    + '## Workflow\n1. Compare p50, p95, error rate and queue depth across runtimes.\n'
+    + '2. Present the comparison as a table.\n'
+    + '3. Point at the code path or configuration behind the outlier.\n\n'
+    + '## Output\nA short summary, the table, and numbered next steps.',
   conversation_starters: [
-    { label: "Daily runtime report", prompt: "Compare every runtime over the last 24 hours and flag the outliers." },
-    { label: "Why is a runtime slow?", prompt: "cloud-pool-b has a high p95. Find the cause and propose a fix." },
+    { label: 'Daily runtime report', prompt: 'Compare every runtime over the last 24 hours and flag the outliers.' },
+    { label: 'Why is a runtime slow?', prompt: 'cloud-pool-b has a high p95. Find the cause and propose a fix.' },
   ],
-  model: "",
+  model: '',
   skill_ids: [],
-  permission_scope: "private",
+  permission_scope: 'private',
   member_ids: [],
 };
 
@@ -169,13 +192,13 @@ function builderInput(runtime) {
     {
       user_request: BUILDER_PROMPT,
       current_draft: {
-        name: "",
-        description: "",
-        instructions: "",
+        name: '',
+        description: '',
+        instructions: '',
         conversation_starters: [],
-        model: "",
+        model: '',
         skill_ids: [],
-        permission_scope: "private",
+        permission_scope: 'private',
         member_ids: [],
       },
       selected_runtime: { id: runtime.id, name: runtime.name, provider: runtime.provider },
@@ -198,7 +221,7 @@ ${WIDE_TABLE}
 
 \`\`\`text
 ${LONG_LOG_LINE}
-${LONG_LOG_LINE.replace("attempt=3", "attempt=4").replace("48213", "51877")}
+${LONG_LOG_LINE.replace('attempt=3', 'attempt=4').replace('48213', '51877')}
 \`\`\`
 
 ## Where the time goes
@@ -236,30 +259,34 @@ const ISSUE_COMMENT = `Found it: the prepare lease is extended before the cache 
 // -------------------------------------------------------------- fixtures ---
 
 async function ensureRuntime(request, workspaceId) {
-  const registered = await request("POST", "/api/daemon/register", {
+  const registered = await request('POST', '/api/daemon/register', {
     workspace_id: workspaceId,
     daemon_id: FIXTURE_DAEMON_ID,
-    device_name: "Dev fixtures",
-    cli_version: "dev-fixtures",
-    runtimes: [{ name: "Fixture runtime", type: "claude", version: "fixture", status: "online" }],
+    device_name: 'Dev fixtures',
+    cli_version: 'dev-fixtures',
+    runtimes: [{ name: 'Fixture runtime', type: 'claude', version: 'fixture', status: 'online' }],
   });
   const runtime = registered?.runtimes?.[0];
-  if (!runtime?.id) throw new Error(`runtime registration returned no runtime: ${JSON.stringify(registered).slice(0, 300)}`);
+  if (!runtime?.id) {
+throw new Error(`runtime registration returned no runtime: ${JSON.stringify(registered).slice(0, 300)}`);
+}
   return runtime;
 }
 
 async function ensureAgent(request, runtime) {
-  const agents = (await request("GET", "/api/agents")) ?? [];
+  const agents = (await request('GET', '/api/agents')) ?? [];
   const existing = (Array.isArray(agents) ? agents : agents.agents ?? []).find(
     (agent) => agent.name === FIXTURE_AGENT_NAME && agent.runtime_id === runtime.id,
   );
-  if (existing) return existing;
-  return request("POST", "/api/agents", {
+  if (existing) {
+return existing;
+}
+  return request('POST', '/api/agents', {
     name: FIXTURE_AGENT_NAME,
-    description: "Answers with canned Markdown from scripts/dev-fixtures.mjs.",
-    instructions: "Fixture agent for local UI evidence. Its replies are written by scripts/dev-fixtures.mjs.",
+    description: 'Answers with canned Markdown from scripts/dev-fixtures.mjs.',
+    instructions: 'Fixture agent for local UI evidence. Its replies are written by scripts/dev-fixtures.mjs.',
     runtime_id: runtime.id,
-    visibility: "workspace",
+    visibility: 'workspace',
   });
 }
 
@@ -269,32 +296,36 @@ async function ensureAgent(request, runtime) {
 async function answer(request, runtime, taskId, output) {
   const deadline = Date.now() + 30_000;
   for (;;) {
-    const claimed = await request("POST", `/api/daemon/runtimes/${runtime.id}/tasks/claim`, {});
+    const claimed = await request('POST', `/api/daemon/runtimes/${runtime.id}/tasks/claim`, {});
     const task = claimed?.task;
     if (task) {
-      await request("POST", `/api/daemon/tasks/${task.id}/start`);
-      await request("POST", `/api/daemon/tasks/${task.id}/complete`, { output });
-      if (task.id === taskId) return;
+      await request('POST', `/api/daemon/tasks/${task.id}/start`);
+      await request('POST', `/api/daemon/tasks/${task.id}/complete`, { output });
+      if (task.id === taskId) {
+return;
+}
       continue;
     }
-    if (Date.now() > deadline) throw new Error(`task ${taskId} was never offered to the fixture runtime`);
+    if (Date.now() > deadline) {
+throw new Error(`task ${taskId} was never offered to the fixture runtime`);
+}
     await sleep(500);
   }
 }
 
 async function seedChat({ request, runtime, agent, appUrl, slug }) {
-  const session = await request("POST", "/api/chat/sessions", {
+  const session = await request('POST', '/api/chat/sessions', {
     agent_id: agent.id,
-    title: "Fixture: runtime latency report",
+    title: 'Fixture: runtime latency report',
   });
-  const sent = await request("POST", `/api/chat/sessions/${session.id}/messages`, { content: CHAT_PROMPT });
+  const sent = await request('POST', `/api/chat/sessions/${session.id}/messages`, { content: CHAT_PROMPT });
   await answer(request, runtime, sent.task_id, ASSISTANT_REPLY);
   return { session_id: session.id, url: `${appUrl}/${slug}/chat?session=${encodeURIComponent(session.id)}` };
 }
 
 async function seedBuilder({ request, runtime, appUrl, slug }) {
-  const created = await request("POST", "/api/agent-builder/sessions", { runtime_id: runtime.id });
-  const sent = await request("POST", `/api/chat/sessions/${created.session_id}/messages`, {
+  const created = await request('POST', '/api/agent-builder/sessions', { runtime_id: runtime.id });
+  const sent = await request('POST', `/api/chat/sessions/${created.session_id}/messages`, {
     content: builderInput(runtime),
   });
   await answer(request, runtime, sent.task_id, BUILDER_REPLY);
@@ -305,13 +336,13 @@ async function seedBuilder({ request, runtime, appUrl, slug }) {
 }
 
 async function seedIssue({ request, appUrl, slug }) {
-  const issue = await request("POST", "/api/issues", {
-    title: "Fixture: slow claims on cloud-pool-b",
+  const issue = await request('POST', '/api/issues', {
+    title: 'Fixture: slow claims on cloud-pool-b',
     description: ISSUE_DESCRIPTION,
-    status: "in_progress",
-    priority: "high",
+    status: 'in_progress',
+    priority: 'high',
   });
-  await request("POST", `/api/issues/${issue.id}/comments`, { content: ISSUE_COMMENT });
+  await request('POST', `/api/issues/${issue.id}/comments`, { content: ISSUE_COMMENT });
   return { issue_id: issue.id, identifier: issue.identifier, url: `${appUrl}/${slug}/issues/${issue.identifier}` };
 }
 
@@ -320,23 +351,31 @@ async function main() {
   const profile = loadProfile(process.env);
   const request = client(profile);
 
-  const workspaces = (await request("GET", "/api/workspaces")) ?? [];
+  const workspaces = (await request('GET', '/api/workspaces')) ?? [];
   const workspace = workspaces.find((ws) => ws.id === profile.workspaceId);
-  if (!workspace) fail(`the profile's workspace ${profile.workspaceId} is not visible to its token.`);
+  if (!workspace) {
+fail(`the profile's workspace ${profile.workspaceId} is not visible to its token.`);
+}
   const context = { request, appUrl: profile.appUrl, slug: workspace.slug };
 
-  if (kinds.includes("chat") || kinds.includes("builder")) {
+  if (kinds.includes('chat') || kinds.includes('builder')) {
     context.runtime = await ensureRuntime(request, profile.workspaceId);
   }
-  if (kinds.includes("chat")) context.agent = await ensureAgent(request, context.runtime);
+  if (kinds.includes('chat')) {
+context.agent = await ensureAgent(request, context.runtime);
+}
 
   const seeders = { chat: seedChat, builder: seedBuilder, issue: seedIssue };
   const result = {};
   for (const kind of kinds) {
     result[kind] = await seeders[kind](context);
-    if (!json) console.log(`[dev-fixtures] ${kind.padEnd(8)}${result[kind].url}`);
+    if (!json) {
+console.log(`[dev-fixtures] ${kind.padEnd(8)}${result[kind].url}`);
+}
   }
-  if (json) console.log(JSON.stringify(result, null, 2));
+  if (json) {
+console.log(JSON.stringify(result, null, 2));
+}
 }
 
 main().catch((error) => fail(error?.stack || String(error)));

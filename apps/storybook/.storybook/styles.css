@@ -12,10 +12,18 @@
 /* Same stack as apps/desktop/src/renderer/src/globals.css. */
 :root {
   --font-sans: "Inter Variable", "Inter", var(--font-cjk-sans);
-  --font-cjk-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-                   "Microsoft YaHei", "Noto Sans CJK SC", "Apple SD Gothic Neo",
-                   "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-cjk-sans:
+    -apple-system,
+    blinkmacsystemfont,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    "Noto Sans CJK SC",
+    "Apple SD Gothic Neo",
+    "Malgun Gothic",
+    "Noto Sans CJK KR",
+    sans-serif;
+  --font-mono: ui-monospace, sfmono-regular, menlo, consolas, monospace;
 }
 
 html,

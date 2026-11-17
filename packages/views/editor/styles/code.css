@@ -33,6 +33,7 @@ pre.rich-text-editor {
   border-radius: var(--code-block-radius, var(--radius));
   padding: var(--code-block-padding, 0.75rem 1rem);
   margin: 0.75rem 0;
+
   /* Long lines wrap, matching the editable code block (its NodeViewContent
      sets an inline pre-wrap). Without this, readonly blocks scroll while
      editable blocks wrap and the same document changes shape between the
@@ -66,7 +67,10 @@ pre.rich-text-editor code {
 :is(.rich-text-editor, .transcript-code, .structured-tree) .hljs-addition { color: var(--code-string, oklch(0.55 0.14 155)); }
 
 :is(.rich-text-editor, .transcript-code, .structured-tree) .hljs-comment,
-:is(.rich-text-editor, .transcript-code, .structured-tree) .hljs-quote { color: var(--code-comment, var(--muted-foreground)); font-style: italic; }
+:is(.rich-text-editor, .transcript-code, .structured-tree) .hljs-quote {
+  color: var(--code-comment, var(--muted-foreground));
+  font-style: italic;
+}
 
 :is(.rich-text-editor, .transcript-code, .structured-tree) .hljs-number,
 :is(.rich-text-editor, .transcript-code, .structured-tree) .hljs-literal { color: var(--code-number, oklch(0.58 0.16 30)); }
@@ -161,7 +165,7 @@ pre.code-lines .code-line::before {
   width: calc(var(--line-digits, 1) * 1ch);
   padding-inline: 1rem 1.25rem;
   text-align: right;
-  color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+  color: color-mix(in sRGB, var(--muted-foreground) 70%, transparent);
   background: var(--code-gutter-bg, var(--background));
   user-select: none;
 }

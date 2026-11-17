@@ -15,13 +15,13 @@
 // The helper only ever disconnects. The app belongs to the environment, and
 // `make down` / `make destroy` are what stop it.
 
-import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-import { chromium } from "@playwright/test";
+import { chromium } from '@playwright/test';
 
 const USAGE = `Usage: node scripts/desktop-cdp.mjs [options] [script.mjs [script args...]]
 
@@ -43,29 +43,45 @@ function log(message) {
 }
 
 function parseCli(argv) {
-  const options = { login: false, screenshot: "", record: "", cdp: "", timeout: 60, script: "", args: [] };
+  const options = { login: false, screenshot: '', record: '', cdp: '', timeout: 60, script: '', args: [] };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => {
-      if (i + 1 >= argv.length) fail(`${arg} needs a value.\n\n${USAGE}`);
+      if (i + 1 >= argv.length) {
+fail(`${arg} needs a value.\n\n${USAGE}`);
+}
       return argv[++i];
     };
-    if (arg === "-h" || arg === "--help") {
+    if (arg === '-h' || arg === '--help') {
       console.log(USAGE);
       process.exit(0);
-    } else if (arg === "--login") options.login = true;
-    else if (arg === "--screenshot") options.screenshot = value();
-    else if (arg === "--record") options.record = value();
-    else if (arg === "--cdp") options.cdp = value();
-    else if (arg === "--timeout") options.timeout = Number(value());
-    else if (arg.startsWith("-")) fail(`unknown option ${arg}\n\n${USAGE}`);
+    } else if (arg === '--login') {
+options.login = true;
+}
+    else if (arg === '--screenshot') {
+options.screenshot = value();
+}
+    else if (arg === '--record') {
+options.record = value();
+}
+    else if (arg === '--cdp') {
+options.cdp = value();
+}
+    else if (arg === '--timeout') {
+options.timeout = Number(value());
+}
+    else if (arg.startsWith('-')) {
+fail(`unknown option ${arg}\n\n${USAGE}`);
+}
     else {
       options.script = arg;
       options.args = argv.slice(i + 1);
       break;
     }
   }
-  if (!Number.isFinite(options.timeout) || options.timeout <= 0) fail("--timeout must be a positive number of seconds.");
+  if (!Number.isFinite(options.timeout) || options.timeout <= 0) {
+fail('--timeout must be a positive number of seconds.');
+}
   return options;
 }
 
@@ -95,26 +111,34 @@ async function mainRendererPage(browser, rendererUrl, deadline) {
       .filter((page) => {
         try {
           const url = new URL(page.url());
-          return url.protocol === "http:" && url.port === port;
+          return url.protocol === 'http:' && url.port === port;
         } catch {
           return false;
         }
       });
     for (const page of pages) {
       const kind = await page
-        .evaluate(() => window.desktopAPI?.windowContext?.kind ?? "main")
-        .catch(() => "");
-      if (kind === "main") return page;
+        .evaluate(() => window.desktopAPI?.windowContext?.kind ?? 'main')
+        .catch(() => '');
+      if (kind === 'main') {
+return page;
+}
     }
-    if (Date.now() > deadline) fail(`no main renderer window on port ${port} appeared in time.`);
+    if (Date.now() > deadline) {
+fail(`no main renderer window on port ${port} appeared in time.`);
+}
     await sleep(500);
   }
 }
 
 async function request(apiUrl, method, path, { token, workspaceId, body } = {}) {
-  const headers = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  if (workspaceId) headers["X-Workspace-ID"] = workspaceId;
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) {
+headers.Authorization = `Bearer ${token}`;
+}
+  if (workspaceId) {
+headers['X-Workspace-ID'] = workspaceId;
+}
   const response = await fetch(`${apiUrl}${path}`, {
     method,
     headers,
@@ -130,9 +154,11 @@ async function request(apiUrl, method, path, { token, workspaceId, body } = {}) 
 }
 
 async function tokenIsValid(apiUrl, token) {
-  if (!token) return false;
+  if (!token) {
+return false;
+}
   try {
-    await request(apiUrl, "GET", "/api/me", { token });
+    await request(apiUrl, 'GET', '/api/me', { token });
     return true;
   } catch {
     return false;
@@ -143,34 +169,40 @@ async function tokenIsValid(apiUrl, token) {
 // token, the same one Desktop starts with. Reusing it avoids requesting a new
 // login code, which the backend rate-limits.
 function profileToken(env) {
-  if (!env.MULTICA_DEV_PROFILE) return null;
-  const home = env.MULTICA_DEV_PROFILES_HOME || join(homedir(), ".multica", "profiles");
+  if (!env.MULTICA_DEV_PROFILE) {
+return null;
+}
+  const home = env.MULTICA_DEV_PROFILES_HOME || join(homedir(), '.multica', 'profiles');
   try {
-    return JSON.parse(readFileSync(join(home, env.MULTICA_DEV_PROFILE, "config.json"), "utf8")).token || null;
+    return JSON.parse(readFileSync(join(home, env.MULTICA_DEV_PROFILE, 'config.json'), 'utf8')).token || null;
   } catch {
     return null;
   }
 }
 
 async function ensureWorkspace(apiUrl, token, env) {
-  const slug = env.MULTICA_DEV_WORKSPACE_SLUG || "dev";
-  const name = env.MULTICA_DEV_WORKSPACE_NAME || "Dev";
-  const workspaces = (await request(apiUrl, "GET", "/api/workspaces", { token })) ?? [];
+  const slug = env.MULTICA_DEV_WORKSPACE_SLUG || 'dev';
+  const name = env.MULTICA_DEV_WORKSPACE_NAME || 'Dev';
+  const workspaces = (await request(apiUrl, 'GET', '/api/workspaces', { token })) ?? [];
   const existing = workspaces.find((ws) => ws.slug === slug) ?? workspaces[0];
-  if (existing) return existing;
-  return request(apiUrl, "POST", "/api/workspaces", { token, body: { name, slug } });
+  if (existing) {
+return existing;
+}
+  return request(apiUrl, 'POST', '/api/workspaces', { token, body: { name, slug } });
 }
 
 // Signs in through the API rather than the form: Desktop keeps its session in
 // localStorage, so writing the token and reloading lands in the same state a
 // real login does, without depending on login-page markup.
 async function login(page, env, { timeoutMs }) {
-  if (!env.PORT) fail("PORT is not set; run this through `make env-exec`.");
+  if (!env.PORT) {
+fail('PORT is not set; run this through `make env-exec`.');
+}
   const apiUrl = `http://localhost:${env.PORT}`;
-  const email = env.MULTICA_DEV_EMAIL || "dev@localhost";
-  const code = env.MULTICA_DEV_VERIFICATION_CODE || "888888";
+  const email = env.MULTICA_DEV_EMAIL || 'dev@localhost';
+  const code = env.MULTICA_DEV_VERIFICATION_CODE || '888888';
 
-  const stored = await page.evaluate(() => localStorage.getItem("multica_token"));
+  const stored = await page.evaluate(() => localStorage.getItem('multica_token'));
   let token = null;
   for (const candidate of [stored, profileToken(env)]) {
     if (await tokenIsValid(apiUrl, candidate)) {
@@ -180,25 +212,27 @@ async function login(page, env, { timeoutMs }) {
   }
   if (!token) {
     try {
-      await request(apiUrl, "POST", "/auth/send-code", { body: { email } });
+      await request(apiUrl, 'POST', '/auth/send-code', { body: { email } });
     } catch (error) {
-      if (error.status !== 429) throw error;
+      if (error.status !== 429) {
+throw error;
+}
       fail(`${error.message}\nA login code was requested moments ago; wait a minute and retry.`);
     }
     try {
-      ({ token } = await request(apiUrl, "POST", "/auth/verify-code", { body: { email, code } }));
+      ({ token } = await request(apiUrl, 'POST', '/auth/verify-code', { body: { email, code } }));
     } catch (error) {
       fail(`${error.message}\nDo not retry immediately: repeated verify attempts lock the code. Wait ~40s.`);
     }
   }
 
   const workspace = await ensureWorkspace(apiUrl, token, env);
-  const me = await request(apiUrl, "GET", "/api/me", { token });
+  const me = await request(apiUrl, 'GET', '/api/me', { token });
   if (!me.onboarded_at) {
-    await request(apiUrl, "POST", "/api/me/onboarding/complete", {
+    await request(apiUrl, 'POST', '/api/me/onboarding/complete', {
       token,
       workspaceId: workspace.id,
-      body: { completion_path: "skip_existing", workspace_id: workspace.id },
+      body: { completion_path: 'skip_existing', workspace_id: workspace.id },
     });
   }
 
@@ -207,11 +241,11 @@ async function login(page, env, { timeoutMs }) {
   const shell = page.locator('[data-slot="main-canvas"]').first();
   const changed = token !== stored || !me.onboarded_at;
   if (changed || !(await shell.isVisible())) {
-    await page.evaluate((value) => localStorage.setItem("multica_token", value), token);
+    await page.evaluate((value) => localStorage.setItem('multica_token', value), token);
     await page.reload();
   }
-  await shell.waitFor({ state: "visible", timeout: timeoutMs });
-  await shell.locator('> [role="status"]').waitFor({ state: "detached", timeout: timeoutMs });
+  await shell.waitFor({ state: 'visible', timeout: timeoutMs });
+  await shell.locator('> [role="status"]').waitFor({ state: 'detached', timeout: timeoutMs });
   log(`signed in as ${email} in workspace ${workspace.slug}`);
   return { token, workspace };
 }
@@ -222,38 +256,40 @@ async function screencast(page, dir, { quality = 80 } = {}) {
   mkdirSync(dir, { recursive: true });
   const session = await page.context().newCDPSession(page);
   const frames = [];
-  session.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
-    const file = `frame-${String(frames.length).padStart(5, "0")}.jpg`;
+  session.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+    const file = `frame-${String(frames.length).padStart(5, '0')}.jpg`;
     frames.push({ file, timestamp: metadata.timestamp });
-    writeFileSync(join(dir, file), Buffer.from(data, "base64"));
-    session.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
+    writeFileSync(join(dir, file), Buffer.from(data, 'base64'));
+    session.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
   });
-  await session.send("Page.startScreencast", { format: "jpeg", quality, everyNthFrame: 1 });
+  await session.send('Page.startScreencast', { format: 'jpeg', quality, everyNthFrame: 1 });
 
   return async function stop() {
     const stoppedAt = Date.now() / 1000;
-    await session.send("Page.stopScreencast").catch(() => {});
+    await session.send('Page.stopScreencast').catch(() => {});
     await session.detach().catch(() => {});
-    const lines = ["ffconcat version 1.0"];
+    const lines = ['ffconcat version 1.0'];
     frames.forEach((frame, index) => {
       const next = frames[index + 1]?.timestamp ?? Math.max(stoppedAt, frame.timestamp + 0.5);
       lines.push(`file ${frame.file}`, `duration ${Math.max(next - frame.timestamp, 0.01).toFixed(3)}`);
     });
-    if (frames.length) lines.push(`file ${frames.at(-1).file}`);
-    const concat = join(dir, "frames.ffconcat");
-    writeFileSync(concat, `${lines.join("\n")}\n`);
+    if (frames.length) {
+lines.push(`file ${frames.at(-1).file}`);
+}
+    const concat = join(dir, 'frames.ffconcat');
+    writeFileSync(concat, `${lines.join('\n')}\n`);
     return { dir, concat, frames: frames.length };
   };
 }
 
 function encodeVideo(concat, output) {
   const args = [
-    "-y", "-loglevel", "error", "-f", "concat", "-i", concat,
-    "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p", "-vsync", "vfr", output,
+    '-y', '-loglevel', 'error', '-f', 'concat', '-i', concat,
+    '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-pix_fmt', 'yuv420p', '-vsync', 'vfr', output,
   ];
-  const result = spawnSync("ffmpeg", args, { stdio: "inherit" });
+  const result = spawnSync('ffmpeg', args, { stdio: 'inherit' });
   if (result.error || result.status !== 0) {
-    log(`ffmpeg could not encode the video; frames are kept. Encode with: ffmpeg ${args.join(" ")}`);
+    log(`ffmpeg could not encode the video; frames are kept. Encode with: ffmpeg ${args.join(' ')}`);
     return false;
   }
   return true;
@@ -267,7 +303,9 @@ async function main() {
     fail('no CDP endpoint. Start Desktop with one (make up C=desktop ARGS="--cdp") and run this through `make env-exec`.');
   }
   const rendererUrl = env.MULTICA_DEV_DESKTOP_RENDERER_URL;
-  if (!rendererUrl) fail("MULTICA_DEV_DESKTOP_RENDERER_URL is not set; run this through `make env-exec`.");
+  if (!rendererUrl) {
+fail('MULTICA_DEV_DESKTOP_RENDERER_URL is not set; run this through `make env-exec`.');
+}
 
   const timeoutMs = options.timeout * 1000;
   const deadline = Date.now() + timeoutMs;
@@ -277,23 +315,33 @@ async function main() {
   log(`attached to ${cdpUrl} → ${page.url()}`);
 
   const loginHere = () => login(page, env, { timeoutMs });
-  if (options.login) await loginHere();
+  if (options.login) {
+await loginHere();
+}
 
   let stopRecording;
-  const recordTo = options.record ? resolve(options.record) : "";
-  if (recordTo) stopRecording = await screencast(page, `${recordTo}.frames`);
+  const recordTo = options.record ? resolve(options.record) : '';
+  if (recordTo) {
+stopRecording = await screencast(page, `${recordTo}.frames`);
+}
 
   try {
     if (options.script) {
       const module = await import(pathToFileURL(resolve(options.script)).href);
-      if (typeof module.default !== "function") fail(`${options.script} must export a default async function.`);
+      if (typeof module.default !== 'function') {
+fail(`${options.script} must export a default async function.`);
+}
       await module.default({ browser, context, page, env, login: loginHere, screencast, args: options.args });
     }
   } finally {
     if (stopRecording) {
       const { concat, frames } = await stopRecording();
-      if (frames === 0) log("the screencast captured no frames (nothing repainted).");
-      else if (encodeVideo(concat, recordTo)) log(`recorded ${frames} frames → ${recordTo}`);
+      if (frames === 0) {
+log('the screencast captured no frames (nothing repainted).');
+}
+      else if (encodeVideo(concat, recordTo)) {
+log(`recorded ${frames} frames → ${recordTo}`);
+}
     }
   }
 
