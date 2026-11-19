@@ -154,6 +154,7 @@ var concurrentIndexCleanups = map[string]string{
 	"696_doc_version_workspace_idx":                             "doc_version_workspace_idx",
 	"698_inbox_item_active_shown_idx":                           "idx_inbox_active_shown",
 	"700_autopilot_run_idempotency_key_idx":                     "uq_autopilot_run_idempotency_key",
+	"703_member_search_access_pkey_index":                       "member_search_access_pkey_idx",
 	"673_weixin_account_state_unique_index":                     "weixin_account_state_pkey",
 	"671_weixin_login_session_unique_index":                     "weixin_login_session_pkey",
 	"668_weixin_login_expiry_idx":                               "weixin_login_expiry_idx",
