@@ -1383,3 +1383,99 @@ WHERE b.installation_id = $1 AND b.channel_chat_id = $2`, install.ID, groupID+":
 		t.Fatalf("LLM title generation ran %d times", spy.generated)
 	}
 }
+
+// rebindFixture builds a workspace with two agents and one InfoFlow bot, so the
+// rebind tests can exercise disconnect / reconnect across agent identities.
+func rebindFixture(t *testing.T) (context.Context, *pgxpool.Pool, *db.Queries, *dbfx.Fixture, string, string, string, *InstallService, func(string) (db.ChannelInstallation, error)) {
+	t.Helper()
+	pool := infoflowDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(cancel)
+	queries := db.New(pool)
+	fx := dbfx.New(pool, "", "")
+	suffix := util.UUIDToString(dbid.NewV7())
+	fx.UserID = fx.User(t, "Owner", "infoflow-rebind-"+suffix+"@multica.test")
+	fx.WorkspaceID = fx.Workspace(t, "InfoFlow rebind", "infoflow-rebind-"+suffix)
+	fx.Member(t, fx.WorkspaceID, fx.UserID, "owner")
+	runtimeID := fx.Runtime(t, "Runtime")
+	agentA := fx.Agent(t, "AgentA", runtimeID)
+	agentB := fx.Agent(t, "AgentB", runtimeID)
+	fx.Cleanup(t, "DELETE FROM channel_installation WHERE workspace_id = $1", fx.WorkspaceID)
+
+	appID := "rebind-" + suffix
+	srv, _ := infoflowTokenServer(t)
+	box, err := secretbox.New(bytes.Repeat([]byte{0x7C}, secretbox.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := NewInstallService(queries, pool, box, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.http = srv.Client()
+	svc.apiBase = srv.URL
+	register := func(agentID string) (db.ChannelInstallation, error) {
+		return svc.RegisterBYO(ctx, RegisterBYOParams{
+			WorkspaceID:   util.MustParseUUID(fx.WorkspaceID),
+			AgentID:       util.MustParseUUID(agentID),
+			InitiatorID:   util.MustParseUUID(fx.UserID),
+			ApplicationID: appID,
+			AppKey:        "key-" + suffix,
+			AppSecret:     "secret-" + suffix,
+			BotUserID:     "4105001274",
+		})
+	}
+	return ctx, pool, queries, fx, agentA, agentB, appID, svc, register
+}
+
+// TestInfoFlowDBReconnectSameBotOnAnotherAgentAfterRevoke is the user-reported
+// regression: bind the bot to agent A, disconnect it, then bind the SAME bot to
+// agent B. Revoke only flips the row to 'revoked', so its (channel_type,
+// app_id) slot stays occupied; without the same-workspace reactivation the
+// second bind is refused with "already connected to another agent in this
+// workspace" and the bot can never be re-bound.
+func TestInfoFlowDBReconnectSameBotOnAnotherAgentAfterRevoke(t *testing.T) {
+	ctx, pool, _, fx, agentA, agentB, appID, svc, register := rebindFixture(t)
+
+	first, err := register(agentA)
+	if err != nil {
+		t.Fatalf("initial register: %v", err)
+	}
+	if err := svc.Revoke(ctx, first.ID); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	moved, err := register(agentB)
+	if err != nil {
+		t.Fatalf("re-bind the same bot to another agent after disconnect must succeed: %v", err)
+	}
+	if moved.Status != "active" || moved.AgentID != util.MustParseUUID(agentB) {
+		t.Fatalf("rebound row = agent %s/%s, want active on agent B",
+			util.UUIDToString(moved.AgentID), moved.Status)
+	}
+	cfg, err := UnmarshalInstallationConfig(moved.Config)
+	if err != nil || cfg.AppID != appID {
+		t.Fatalf("rebound config app_id = %q (err %v), want %q", cfg.AppID, err, appID)
+	}
+	var rows int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM channel_installation
+WHERE workspace_id = $1 AND channel_type = $2`, util.MustParseUUID(fx.WorkspaceID), string(TypeInfoFlow)).Scan(&rows); err != nil {
+		t.Fatalf("count installations: %v", err)
+	}
+	if rows != 1 {
+		t.Fatalf("installations for the bot = %d, want exactly one rebound row", rows)
+	}
+}
+
+// TestInfoFlowDBLiveBotCannotBeStolen is the counterpart guard: while agent A's
+// binding is active, agent B must still be refused, so the fix cannot turn the
+// conflict into a silent steal.
+func TestInfoFlowDBLiveBotCannotBeStolen(t *testing.T) {
+	_, _, _, _, agentA, agentB, _, _, register := rebindFixture(t)
+
+	if _, err := register(agentA); err != nil {
+		t.Fatalf("initial register: %v", err)
+	}
+	if _, err := register(agentB); !errors.Is(err, ErrAppOwnedBySameWorkspace) {
+		t.Fatalf("live connection must still be protected, got %v", err)
+	}
+}

@@ -167,8 +167,11 @@ func (s *InstallService) RegisterBYO(ctx context.Context, p RegisterBYOParams) (
 		return db.ChannelInstallation{}, fmt.Errorf("encode infoflow installation config: %w", err)
 	}
 
-	// Free a dead owner (revoked row of another agent, or an orphan). A no-op
-	// (pgx.ErrNoRows) is success: nothing was dead.
+	// Free a dead owner (a revoked row another agent left behind, or an orphan).
+	// This is what makes "bind → disconnect → bind the same channel again"
+	// recoverable: revoke only flips the status, so without the reclaim the row
+	// keeps the app_id slot and the rebind is refused as an owner conflict. A
+	// no-op (pgx.ErrNoRows) is success: nothing was dead.
 	if _, err := qtx.ReclaimDeadChannelInstallationByAppID(ctx, db.ReclaimDeadChannelInstallationByAppIDParams{
 		ChannelType: string(TypeInfoFlow),
 		AppID:       applicationID,

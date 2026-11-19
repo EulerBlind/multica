@@ -164,14 +164,14 @@ WHERE ci.channel_type = sqlc.arg('channel_type')
 -- (pgx.ErrNoRows when nothing was dead — a no-op the caller treats as success).
 --
 -- "Dead" is exactly one of:
---   1. a REVOKED placeholder held by ANY agent OTHER than the caller's own
---      (workspace, agent) pair. Disconnect only flips status to 'revoked' — no
---      product path ever hard-deletes the row — so a revoked row would otherwise
---      pin the bot's app_id slot forever with no self-serve recovery, even across
---      workspaces (workspace A disconnects; workspace B, which proves control by
---      holding the same app credentials, rebinds). Revoke is the owner's explicit
---      "I'm done with this bot", so any revoked row is reclaimable — only the
---      caller's OWN revoked row is spared (reactivated in place; see below).
+--   1. a REVOKED placeholder other than the caller's OWN (workspace, agent) row.
+--      Disconnect only flips status to 'revoked' — no product path ever
+--      hard-deletes the row — so a revoked row would otherwise pin the bot's
+--      app_id slot forever with no self-serve recovery, whether the same admin
+--      re-binds it to a SIBLING agent in the same workspace (the reported
+--      "bind → disconnect → bind the same channel" loop) or another workspace
+--      proves control with the same credentials. Only the caller's own revoked
+--      row is spared (reactivated in place; see below).
 --   2. an ORPHAN whose owning workspace OR agent row no longer exists — the
 --      workspace was deleted, or the agent was hard-deleted on runtime teardown.
 --      With no FK the installation outlives its owner and keeps occupying the
@@ -198,7 +198,8 @@ WITH dead AS (
       AND (
             (ci.status = 'revoked'
                 AND NOT (ci.workspace_id = sqlc.arg('workspace_id')
-                         AND ci.agent_id = sqlc.arg('agent_id')))
+                         AND ci.agent_id = sqlc.arg('agent_id'))
+                AND ci.workspace_id = sqlc.arg('workspace_id'))
          OR NOT EXISTS (SELECT 1 FROM workspace w WHERE w.id = ci.workspace_id)
          OR NOT EXISTS (SELECT 1 FROM agent a WHERE a.id = ci.agent_id)
       )
