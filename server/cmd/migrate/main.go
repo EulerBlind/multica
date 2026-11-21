@@ -160,6 +160,8 @@ var concurrentIndexCleanups = map[string]string{
 	"709_doc_comment_workspace_idx":                             "doc_comment_workspace_idx",
 	"710_attachment_workspace_size_idx":                         "idx_attachment_workspace_size",
 	"714_dashboard_range_view_scope_idx":                        "uq_dashboard_range_view_scope",
+	"716_doc_collab_state_pkey_index":                           "doc_collab_state_pkey_idx",
+	"718_doc_revision_pkey_index":                               "doc_revision_pkey_idx",
 	"673_weixin_account_state_unique_index":                     "weixin_account_state_pkey",
 	"671_weixin_login_session_unique_index":                     "weixin_login_session_pkey",
 	"668_weixin_login_expiry_idx":                               "weixin_login_expiry_idx",
