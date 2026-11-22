@@ -164,6 +164,8 @@ var concurrentIndexCleanups = map[string]string{
 	"718_doc_revision_pkey_index":                               "doc_revision_pkey_idx",
 	"722_remote_app_oauth_client_idx":                           "uq_remote_app_oauth_client_app_redirect",
 	"723_remote_app_connection_owner_idx":                       "uq_remote_app_connection_owner",
+	"726_issue_description_collab_state_pkey_index":             "issue_description_collab_state_pkey_idx",
+	"728_issue_description_revision_pkey_index":                 "issue_description_revision_pkey_idx",
 	"673_weixin_account_state_unique_index":                     "weixin_account_state_pkey",
 	"671_weixin_login_session_unique_index":                     "weixin_login_session_pkey",
 	"668_weixin_login_expiry_idx":                               "weixin_login_expiry_idx",
