@@ -1089,6 +1089,7 @@ export function useRealtimeSync(
       infoflow_installation: () => {
         const wsId = getCurrentWsId();
         if (wsId) qc.invalidateQueries({ queryKey: infoflowKeys.installations(wsId) });
+      },
       weixin_installation: () => {
         const wsId = getCurrentWsId();
         if (wsId) qc.invalidateQueries({ queryKey: weixinKeys.installations(wsId) });

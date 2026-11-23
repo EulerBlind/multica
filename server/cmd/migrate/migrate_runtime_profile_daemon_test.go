@@ -9,7 +9,7 @@ import (
 )
 
 func TestRuntimeProfileDaemonRenumberPreservesPreviewBindings(t *testing.T) {
-	const version = "674_runtime_profile_daemon"
+	const version = "676_runtime_profile_daemon"
 	const legacyVersion = "665_runtime_profile_daemon"
 	for _, previouslyApplied := range []bool{false, true} {
 		t.Run(fmt.Sprintf("previously_applied_%t", previouslyApplied), func(t *testing.T) {

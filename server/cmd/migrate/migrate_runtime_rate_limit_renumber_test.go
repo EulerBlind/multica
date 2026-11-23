@@ -11,7 +11,7 @@ import (
 
 func TestRuntimeRateLimitRenumberPreservesExistingSnapshot(t *testing.T) {
 	t.Parallel()
-	const version = "673_runtime_rate_limit"
+	const version = "675_runtime_rate_limit"
 	const legacyVersion = "665_runtime_rate_limit"
 	for _, previouslyApplied := range []bool{false, true} {
 		t.Run(fmt.Sprintf("previously_applied_%t", previouslyApplied), func(t *testing.T) {
