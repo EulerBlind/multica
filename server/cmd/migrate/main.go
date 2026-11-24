@@ -174,6 +174,8 @@ var concurrentIndexCleanups = map[string]string{
 	"740_task_usage_hourly_workspace_squad_idx":                 "idx_task_usage_hourly_workspace_squad_time",
 	"746_issue_blocker_unique":                                  "issue_blocker_unique",
 	"747_issue_blocker_reverse":                                 "issue_blocker_reverse",
+	"751_app_tool_call_quota_period_scope_idx":                  "uq_app_tool_call_quota_period_scope",
+	"753_app_tool_call_workspace_metered_idx":                   "idx_app_tool_call_workspace_metered",
 	"673_weixin_account_state_unique_index":                     "weixin_account_state_pkey",
 	"671_weixin_login_session_unique_index":                     "weixin_login_session_pkey",
 	"668_weixin_login_expiry_idx":                               "weixin_login_expiry_idx",
