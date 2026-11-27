@@ -139,7 +139,7 @@
   },
   "infoflow_bind": {
     "page_title": "關聯如流帳號",
-    "redeeming": "正在關聯帳號…",
+    "redeeming": "正在關聯帳號...",
     "needs_auth_description": "需要登入 Multica 才能完成關聯。連結中的 token 會將你的如流帳號繫結到當前登入的 Multica 使用者。",
     "sign_in": "登入",
     "done_title": "已關聯。",
