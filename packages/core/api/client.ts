@@ -4976,7 +4976,11 @@ export class ApiClient {
   // it we would be treated as a pre-#5219 client and get the legacy behaviour.
   async cancelTaskById(
     taskId: string,
-    options?: { queuedAction?: "edit" | "remove"; sessionId?: string },
+    options?: {
+      queuedAction?: "edit" | "remove";
+      sessionId?: string;
+      workspace?: WorkspaceScope;
+    },
   ): Promise<CancelTaskResponse> {
     const params = new URLSearchParams();
     if (options?.queuedAction) {
@@ -4988,7 +4992,10 @@ export class ApiClient {
     const query = params.size > 0 ? `?${params}` : "";
     const raw = await this.fetch<unknown>(`/api/tasks/${taskId}/cancel${query}`, {
       method: "POST",
-      headers: { "X-Client-Capabilities": CHAT_DRAFT_RESTORE_CAPABILITY },
+      headers: {
+        ...workspaceHeader(options?.workspace),
+        "X-Client-Capabilities": CHAT_DRAFT_RESTORE_CAPABILITY,
+      },
     });
     return parseWithFallback(raw, CancelTaskResponseSchema, EMPTY_CANCEL_TASK_RESPONSE, {
       endpoint: "POST /api/tasks/{taskId}/cancel",
