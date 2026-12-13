@@ -620,7 +620,7 @@ func TestInfoFlowDBGroupAddressingGate(t *testing.T) {
 		t.Helper()
 		raw := json.RawMessage(`{"agentid":"` + appID + `","eventtype":"` + eventType + `","groupid":"` + group +
 			`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + group +
-			`","totype":"GROUP","msgtype":"MIXED","messageid":` + msgID + `},"body":` + body + `}}`)
+			`","totype":"GROUP","msgtype":"MIXED","messageid":"` + msgID + `"},"body":` + body + `}}`)
 		msg, _, ok := inboundFromPayloadReason(raw, appID, botUserID)
 		if !ok {
 			t.Fatalf("adapter refused to normalize %s", msgID)
@@ -790,7 +790,7 @@ func TestInfoFlowDBDisplayNameGroupMentionIsIngested(t *testing.T) {
 	body := `[{"type":"AT","name":"` + botDisplayName + `"},{"type":"TEXT","content":"@bot hello"}]`
 	raw := json.RawMessage(`{"agentid":"` + appID + `","eventtype":"MESSAGE_RECEIVE","groupid":"` + groupID +
 		`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + groupID +
-		`","totype":"GROUP","msgtype":"MIXED","messageid":` + msgID + `},"body":` + body + `}}`)
+		`","totype":"GROUP","msgtype":"MIXED","messageid":"` + msgID + `"},"body":` + body + `}}`)
 
 	self := newIdentitySet(misconfiguredBotUserID, []string{botDisplayName})
 	if resolved, _ := groupResolver.lookup(ctx, groupID); len(resolved) > 0 {
@@ -903,7 +903,7 @@ func TestInfoFlowDBGroupPerSenderIsolationAndDirectedReply(t *testing.T) {
 		t.Helper()
 		raw := json.RawMessage(`{"agentid":"` + appID + `","eventtype":"MESSAGE_RECEIVE","groupid":"` + groupID +
 			`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + groupID +
-			`","totype":"GROUP","msgtype":"MIXED","messageid":` + msgID + `},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"@bot help"}]}}`)
+			`","totype":"GROUP","msgtype":"MIXED","messageid":"` + msgID + `"},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"@bot help"}]}}`)
 		msg, _, ok := inboundFromPayloadReason(raw, appID, botUserID)
 		if !ok {
 			t.Fatalf("adapter refused to normalize %s", msgID)
@@ -1348,8 +1348,8 @@ func TestInfoFlowDBChatTitleUsesAccountName(t *testing.T) {
 	sender := "v_liuchunqi01"
 	raw := json.RawMessage(`{"agentid":"` + appID + `","groupid":"` + groupID +
 		`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + groupID +
-		`","totype":"GROUP","msgtype":"TEXT","messageid":n64-` + suffix +
-		`},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"帮我看一下这段很长的问题"}]}}`)
+		`","totype":"GROUP","msgtype":"TEXT","messageid":"n64-` + suffix +
+		`"},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"帮我看一下这段很长的问题"}]}}`)
 	msg, ok := inboundFromPayload(raw, appID, botUserID)
 	if !ok {
 		t.Fatal("normalize")
@@ -1359,8 +1359,8 @@ func TestInfoFlowDBChatTitleUsesAccountName(t *testing.T) {
 	}
 	raw2 := json.RawMessage(`{"agentid":"` + appID + `","groupid":"` + groupID +
 		`","message":{"header":{"fromuserid":"` + sender + `","toid":"` + groupID +
-		`","totype":"GROUP","msgtype":"TEXT","messageid":n64b-` + suffix +
-		`},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"第二条不该改标题"}]}}`)
+		`","totype":"GROUP","msgtype":"TEXT","messageid":"n64b-` + suffix +
+		`"},"body":[{"type":"AT","atuserids":["` + botUserID + `"]},{"type":"TEXT","content":"第二条不该改标题"}]}}`)
 	msg2, ok := inboundFromPayload(raw2, appID, botUserID)
 	if !ok {
 		t.Fatal("normalize 2")
