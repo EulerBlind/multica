@@ -143,6 +143,7 @@ var concurrentIndexCleanups = map[string]string{
 	"860_issue_unread_issue_idx":                                "idx_issue_unread_issue",
 	"859_task_supplement_issue_idx":                             "idx_task_supplement_issue",
 	"858_task_supplement_capability_issue_idx":                  "idx_task_supplement_capability_issue",
+	"838_task_usage_task_covering_idx":                          "idx_task_usage_task_covering",
 	"837_issue_child_event_parent_idx":                          "idx_issue_child_event_parent",
 	"836_issue_child_event_child_idx":                           "idx_issue_child_event_child",
 	"835_activity_log_status_changed_idx":                       "idx_activity_log_status_changed",
