@@ -23,8 +23,8 @@ function flagged(code) {
   );
   const fatal = messages.find((m) => m.fatal);
   if (fatal) {
-throw new Error(`fixture failed to parse: ${fatal.message}`);
-}
+    throw new Error(`fixture failed to parse: ${fatal.message}`);
+  }
   return messages.length > 0;
 }
 

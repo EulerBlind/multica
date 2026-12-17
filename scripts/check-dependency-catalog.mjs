@@ -42,8 +42,8 @@ export function parseWorkspaceManifest(source) {
   for (const raw of source.split('\n')) {
     const line = raw.replace(/\s+#.*$/, '');
     if (!line.trim() || line.trimStart().startsWith('#')) {
-continue;
-}
+      continue;
+    }
     if (!/^\s/.test(line)) {
       section = line.replace(/:.*$/, '').trim();
       continue;
@@ -51,13 +51,13 @@ continue;
     if (section === 'packages') {
       const item = line.match(/^\s+-\s+(.+)$/);
       if (item) {
-packages.push(unquote(item[1]));
-}
+        packages.push(unquote(item[1]));
+      }
     } else if (section === 'catalog') {
       const entry = line.match(/^\s+('[^']+'|"[^"]+"|[^\s:]+):\s*(.+)$/);
       if (entry) {
-catalog.set(unquote(entry[1]), unquote(entry[2]));
-}
+        catalog.set(unquote(entry[1]), unquote(entry[2]));
+      }
     }
   }
   return { packages, catalog };
@@ -75,13 +75,13 @@ export function catalogViolations({ catalog, workspaces, allowlist: allowed = ne
   const declarations = new Map();
   for (const { dir, manifest } of workspaces) {
     if (exemptWorkspaces.has(dir)) {
-continue;
-}
+      continue;
+    }
     for (const field of checkedFields) {
       for (const [name, spec] of Object.entries(manifest[field] ?? {})) {
         if (isWorkspaceSpec(spec)) {
-continue;
-}
+          continue;
+        }
         const list = declarations.get(name) ?? [];
         list.push({ dir, field, spec });
         declarations.set(name, list);
@@ -94,11 +94,11 @@ continue;
   for (const [name, list] of [...declarations].sort(([a], [b]) => a.localeCompare(b))) {
     const plain = list.filter(({ spec }) => !isCatalogSpec(spec));
     if (plain.length === 0) {
-continue;
-}
+      continue;
+    }
     if (!catalog.has(name) && list.length < 2) {
-continue;
-}
+      continue;
+    }
     if (allowed.has(name)) {
       liveAllowlist.add(name);
       continue;
@@ -130,8 +130,8 @@ function workspaceDirs(patterns) {
     const parent = pattern.slice(0, -2);
     for (const entry of readdirSync(join(repoRoot, parent), { withFileTypes: true })) {
       if (entry.isDirectory()) {
-dirs.push(`${parent}/${entry.name}`);
-}
+        dirs.push(`${parent}/${entry.name}`);
+      }
     }
   }
   return dirs.filter((dir) => existsSync(join(repoRoot, dir, 'package.json')));
@@ -150,8 +150,8 @@ function main() {
   if (violations.length > 0) {
     console.error(`Dependencies off the pnpm catalog (${violations.length})`);
     for (const violation of violations) {
-console.error(`  ${violation}`);
-}
+      console.error(`  ${violation}`);
+    }
     console.error(
       '\nShared external dependencies use "catalog:" with the version in pnpm-workspace.yaml. '
         + 'apps/mobile pins its own versions and is exempt.',
@@ -163,5 +163,5 @@ console.error(`  ${violation}`);
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-main();
+  main();
 }

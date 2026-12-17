@@ -25,8 +25,8 @@ async function pickIssue(api) {
   const res = await api('GET', '/api/issues?limit=50');
   const issues = Array.isArray(res) ? res : (res?.issues ?? res?.items ?? []);
   if (issues.length === 0) {
-throw new Error('no issues in workspace');
-}
+    throw new Error('no issues in workspace');
+  }
   return issues.find((i) => i.description && i.description.length > 40) ?? issues[0];
 }
 

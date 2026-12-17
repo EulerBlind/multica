@@ -35,12 +35,12 @@ function parseFixture() {
   for (const match of html.matchAll(tag)) {
     const [token, closing, name, rawAttrs, selfClosing] = match;
     if (stack.length > 0) {
-stack.at(-1).text += html.slice(last, match.index).trim();
-}
+      stack.at(-1).text += html.slice(last, match.index).trim();
+    }
     last = match.index + token.length;
     if (token.startsWith('<!--')) {
-continue;
-}
+      continue;
+    }
     if (closing) {
       const at = stack.findLastIndex((el) => el.tag === name);
       assert.notEqual(at, -1, `fixture.html closes <${name}> that is not open`);
@@ -60,8 +60,8 @@ continue;
     };
     elements.push(el);
     if (!selfClosing && !VOID.has(name)) {
-stack.push(el);
-}
+      stack.push(el);
+    }
   }
   assert.deepEqual(stack.map((el) => el.tag), [], 'fixture.html leaves elements open');
   return elements;
@@ -69,8 +69,8 @@ stack.push(el);
 
 const ancestors = function* (el) {
   for (let at = el.parent; at; at = at.parent) {
-yield at;
-}
+    yield at;
+  }
 };
 const inside = (el, anchor) => [...ancestors(el)].some((a) => a.attrs['data-mc'] === anchor);
 const descendants = (elements, el) => elements.filter((other) => [...ancestors(other)].includes(el));
@@ -272,15 +272,15 @@ test('every anchor uses the classes of the component it stands for', () => {
     for (const cls of classes) {
       const [, utility, name] = cls.replace(/^.*:/, '').match(/^(rounded|bg|text|border|ring)-(.+)$/) ?? [];
       if (utility === 'rounded') {
-assert.ok(aliases.radius.has(name), `${cls}: theme-variables.css has no --radius-${name}`);
-}
+        assert.ok(aliases.radius.has(name), `${cls}: theme-variables.css has no --radius-${name}`);
+      }
       else if (utility) {
-assert.ok(aliases.color.has(name) || tokens.color.has(name), `${cls}: no stylesheet defines --color-${name}`);
-}
+        assert.ok(aliases.color.has(name) || tokens.color.has(name), `${cls}: no stylesheet defines --color-${name}`);
+      }
       assert.ok(code.includes(cls), `${source} no longer uses ${cls}; update ${what} in fixture.html to match`);
       for (const el of found) {
-assert.ok(el.classes.has(cls), `${what} in fixture.html lacks ${cls} (${source} has it)`);
-}
+        assert.ok(el.classes.has(cls), `${what} in fixture.html lacks ${cls} (${source} has it)`);
+      }
     }
   }
 });
@@ -299,8 +299,8 @@ test('status and priority glyphs use the colour of their status and priority', (
   for (const row of anchors(elements, 'issue-row')) {
     const icons = descendants(elements, row).filter((el) => el.attrs['data-mc'] === 'priority-icon');
     if (icons.length === 0) {
-continue;
-}
+      continue;
+    }
     const cls = `text-priority-${row.attrs['data-priority']}`;
     assert.ok(prioritySource.includes(`"${cls}"`), `priority.ts does not use ${cls}`);
     assert.ok(icons[0].classes.has(cls), `the ${row.attrs['data-priority']} priority icon lacks ${cls}`);
@@ -363,19 +363,19 @@ test('anchors nest as they do in the app', () => {
   assert.ok(inside(sidebar, 'page'), 'the sidebar sits inside the page canvas');
   assert.ok(!inside(rail, 'page'), 'the rail sits outside the page canvas');
   for (const el of anchors(elements, 'nav-item')) {
-assert.ok(inside(el, 'sidebar'), 'nav items sit inside the sidebar');
-}
+    assert.ok(inside(el, 'sidebar'), 'nav items sit inside the sidebar');
+  }
   for (const el of anchors(elements, 'panel-section')) {
-assert.ok(inside(el, 'sidebar'), 'panel sections sit inside the sidebar');
-}
+    assert.ok(inside(el, 'sidebar'), 'panel sections sit inside the sidebar');
+  }
   for (const name of ['page-header', 'issue-group-header', 'issue-row', 'comment', 'comment-composer']) {
     for (const el of anchors(elements, name)) {
-assert.ok(inside(el, 'page'), `${name} sits inside the page`);
-}
+      assert.ok(inside(el, 'page'), `${name} sits inside the page`);
+    }
   }
   for (const el of anchors(elements, 'comment-reply')) {
-assert.ok(inside(el, 'comment'), 'replies sit inside their comment');
-}
+    assert.ok(inside(el, 'comment'), 'replies sit inside their comment');
+  }
   assert.ok(
     page && anchors(elements, 'bottom-bar').every((el) => !inside(el, 'page')),
     'the bottom bar sits under the page',

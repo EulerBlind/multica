@@ -41,8 +41,8 @@ const noApiInZustandStoreRule = {
     return {
       ImportDeclaration(node) {
         if (!ZUSTAND_SOURCES.has(node.source.value)) {
-return;
-}
+          return;
+        }
         for (const spec of node.specifiers) {
           if (
             spec.type === 'ImportSpecifier' &&

@@ -33,11 +33,11 @@ function corsHeaders(request) {
     'access-control-allow-methods': 'GET,POST,OPTIONS',
   };
   if (origin) {
-headers['access-control-allow-origin'] = origin;
-}
+    headers['access-control-allow-origin'] = origin;
+  }
   if (reqHeaders) {
-headers['access-control-allow-headers'] = reqHeaders;
-}
+    headers['access-control-allow-headers'] = reqHeaders;
+  }
   return headers;
 }
 
@@ -48,24 +48,24 @@ async function openLogin(open, options) {
     const req = route.request();
     const headers = corsHeaders(req);
     if (req.method() === 'OPTIONS') {
-return route.fulfill({ status: 204, headers });
-}
+      return route.fulfill({ status: 204, headers });
+    }
     return route.fulfill({ status: 401, headers, body: JSON.stringify({ error: 'unauthorized' }) });
   });
   await page.route('**/auth/send-code', async (route) => {
     const req = route.request();
     const headers = corsHeaders(req);
     if (req.method() === 'OPTIONS') {
-return route.fulfill({ status: 204, headers });
-}
+      return route.fulfill({ status: 204, headers });
+    }
     return route.fulfill({ status: 200, headers, body: JSON.stringify({ ok: true }) });
   });
   await page.route('**/auth/verify-code', async (route) => {
     const req = route.request();
     const headers = corsHeaders(req);
     if (req.method() === 'OPTIONS') {
-return route.fulfill({ status: 204, headers });
-}
+      return route.fulfill({ status: 204, headers });
+    }
     return route.fulfill({
       status: 400,
       headers,

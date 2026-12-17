@@ -32,11 +32,11 @@ function corsHeaders(request) {
     'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
   };
   if (origin) {
-headers['access-control-allow-origin'] = origin;
-}
+    headers['access-control-allow-origin'] = origin;
+  }
   if (reqHeaders) {
-headers['access-control-allow-headers'] = reqHeaders;
-}
+    headers['access-control-allow-headers'] = reqHeaders;
+  }
   return headers;
 }
 
@@ -57,8 +57,8 @@ async function openTokensTab(open, options) {
     const req = route.request();
     const headers = corsHeaders(req);
     if (req.method() === 'OPTIONS') {
-return route.fulfill({ status: 204, headers });
-}
+      return route.fulfill({ status: 204, headers });
+    }
     if (req.method() === 'GET') {
       return route.fulfill({ status: 200, headers, body: JSON.stringify(tokens) });
     }

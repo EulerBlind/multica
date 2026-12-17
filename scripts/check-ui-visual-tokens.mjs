@@ -120,12 +120,12 @@ export function visualTokenViolations(sourceText, filePath) {
     for (const string of strings) {
       for (const token of string.text.split(/\s+/)) {
         if (!token) {
-continue;
-}
+          continue;
+        }
         const kind = classify(token);
         if (!kind) {
-continue;
-}
+          continue;
+        }
         violations.push({
           file,
           line: string.line,

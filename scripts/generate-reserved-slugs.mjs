@@ -47,8 +47,8 @@ for (const [i, group] of data.groups.entries()) {
     );
   }
   if (i > 0) {
-lines.push('');
-}
+    lines.push('');
+  }
   lines.push(`  // ${group.label}`);
   if (typeof group.description === 'string' && group.description.length > 0) {
     for (const wrapped of wrapComment(group.description, 76)) {
@@ -93,7 +93,7 @@ function wrapComment(text, width) {
     }
   }
   if (current.length > 0) {
-out.push(current);
-}
+    out.push(current);
+  }
   return out;
 }

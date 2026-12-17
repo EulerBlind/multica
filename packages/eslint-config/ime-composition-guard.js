@@ -48,14 +48,14 @@ function attributeName(attr) {
 
 function staticString(value) {
   if (!value) {
-return null;
-}
+    return null;
+  }
   if (value.type === 'Literal') {
-return typeof value.value === 'string' ? value.value : null;
-}
+    return typeof value.value === 'string' ? value.value : null;
+  }
   if (value.type === 'JSXExpressionContainer') {
-return staticString(value.expression);
-}
+    return staticString(value.expression);
+  }
   if (value.type === 'TemplateLiteral' && value.expressions.length === 0) {
     return value.quasis[0].value.cooked;
   }
@@ -64,12 +64,12 @@ return staticString(value.expression);
 
 function isTextField(opening) {
   if (opening.name.type !== 'JSXIdentifier' || !TEXT_FIELDS.has(opening.name.name)) {
-return false;
-}
+    return false;
+  }
   const type = opening.attributes.find((a) => attributeName(a) === 'type');
   if (!type) {
-return true;
-}
+    return true;
+  }
   const value = staticString(type.value);
   // A dynamic type may well be "text".
   return value === null || TEXT_INPUT_TYPES.has(value);
@@ -88,22 +88,22 @@ function resolveHandler(identifier, sourceCode) {
     if (variable) {
       const def = variable.defs[0];
       if (!def) {
-return null;
-}
+        return null;
+      }
       if (def.node.type === 'FunctionDeclaration') {
-return def.node;
-}
+        return def.node;
+      }
       if (def.node.type !== 'VariableDeclarator') {
-return null;
-}
+        return null;
+      }
       const init = def.node.init;
       if (isFunction(init)) {
-return init;
-}
+        return init;
+      }
       // useCallback(fn, deps) and similar wrappers.
       if (init?.type === 'CallExpression' && isFunction(init.arguments[0])) {
-return init.arguments[0];
-}
+        return init.arguments[0];
+      }
       return null;
     }
     scope = scope.upper;
@@ -114,15 +114,15 @@ return init.arguments[0];
 function handlerOf(attr, sourceCode) {
   const value = attr.value;
   if (value?.type !== 'JSXExpressionContainer') {
-return null;
-}
+    return null;
+  }
   const expression = value.expression;
   if (isFunction(expression)) {
-return expression;
-}
+    return expression;
+  }
   if (expression.type === 'Identifier') {
-return resolveHandler(expression, sourceCode);
-}
+    return resolveHandler(expression, sourceCode);
+  }
   return null;
 }
 
@@ -141,8 +141,8 @@ function isCompositionKey(node) {
 
 function calleeName(callee) {
   if (callee.type === 'Identifier') {
-return callee.name;
-}
+    return callee.name;
+  }
   if (callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier') {
     return callee.property.name;
   }
@@ -166,18 +166,18 @@ function isKeyListCheck(node) {
 
 function walk(node, visitorKeys, enter, parent = null) {
   if (!node || typeof node.type !== 'string') {
-return;
-}
+    return;
+  }
   if (enter(node, parent) === false) {
-return;
-}
+    return;
+  }
   for (const key of visitorKeys[node.type] ?? []) {
     const child = node[key];
     if (Array.isArray(child)) {
-child.forEach((c) => walk(c, visitorKeys, enter, node));
-} else {
-walk(child, visitorKeys, enter, node);
-}
+      child.forEach((c) => walk(c, visitorKeys, enter, node));
+    } else {
+      walk(child, visitorKeys, enter, node);
+    }
   }
 }
 
@@ -185,25 +185,25 @@ function containsGuard(node, visitorKeys) {
   let found = false;
   walk(node, visitorKeys, (n) => {
     if (found) {
-return false;
-}
+      return false;
+    }
     if (n.type === 'CallExpression') {
       const name = calleeName(n.callee);
       if (name && GUARD_NAME.test(name)) {
-found = true;
-}
+        found = true;
+      }
     } else if (n.type === 'MemberExpression' && !n.computed) {
       // `event.nativeEvent.isComposing` names a property, not a guard.
       if (containsGuard(n.object, visitorKeys)) {
-found = true;
-}
+        found = true;
+      }
       return false;
     } else {
-if (n.type === 'Identifier' && /Composing/.test(n.name)) {
+      if (n.type === 'Identifier' && /Composing/.test(n.name)) {
       // A ref or flag the field maintains from composition events.
-      found = true;
+        found = true;
+      }
     }
-}
   });
   return found;
 }
@@ -211,12 +211,12 @@ if (n.type === 'Identifier' && /Composing/.test(n.name)) {
 // `if (guard) return;` or `if (guard) { ...; return; }`
 function isGuardReturn(node, visitorKeys) {
   if (node.type !== 'IfStatement' || !containsGuard(node.test, visitorKeys)) {
-return false;
-}
+    return false;
+  }
   const exit = node.consequent;
   if (exit.type === 'ReturnStatement') {
-return true;
-}
+    return true;
+  }
   return exit.type === 'BlockStatement' && exit.body.at(-1)?.type === 'ReturnStatement';
 }
 
@@ -231,8 +231,8 @@ function unguardedKeyCheck(fn, visitorKeys) {
   walk(fn.body, visitorKeys, (node, parent) => {
     parents.set(node, parent);
     if (isGuardReturn(node, visitorKeys)) {
-guardReturns.push(node);
-}
+      guardReturns.push(node);
+    }
     if (
       (node.type === 'BinaryExpression' &&
         ['===', '==', '!==', '!='].includes(node.operator) &&
@@ -248,10 +248,10 @@ guardReturns.push(node);
   });
   const within = (node, ancestor) => {
     for (let n = node; n; n = parents.get(n)) {
-if (n === ancestor) {
-return true;
-}
-}
+      if (n === ancestor) {
+        return true;
+      }
+    }
     return false;
   };
   const covered = (check) => {
@@ -260,8 +260,8 @@ return true;
       condition = parents.get(condition);
     }
     if (condition !== check && containsGuard(condition, visitorKeys)) {
-return true;
-}
+      return true;
+    }
     return guardReturns.some(
       (guard) => guard.range[1] <= check.range[0] && within(check, parents.get(guard) ?? fn.body),
     );
@@ -277,14 +277,14 @@ const compositionGuard = {
         'Require text-field Enter/Escape key handlers to ignore keys pressed during IME composition.',
     },
     schema: [],
-  messages: {
-    unguarded:
+    messages: {
+      unguarded:
       'This text field handles Enter/Escape without an IME guard: Chinese and Japanese users ' +
       'press those keys to pick or dismiss candidates, so the handler commits half-typed text ' +
       'or drops the draft. Start the handler with `if (isImeComposing(event)) return;` from ' +
       '@multica/core/utils (in a package that cannot import core, a local helper named for IME ' +
       'or composition counts).',
-  },
+    },
   },
   create(context) {
     const sourceCode = context.sourceCode;
@@ -292,15 +292,15 @@ const compositionGuard = {
     return {
       JSXAttribute(attr) {
         if (attributeName(attr) !== 'onKeyDown') {
-return;
-}
+          return;
+        }
         if (!isTextField(attr.parent)) {
-return;
-}
+          return;
+        }
         const handler = handlerOf(attr, sourceCode);
         if (!handler) {
-return;
-}
+          return;
+        }
         if (unguardedKeyCheck(handler, visitorKeys)) {
           context.report({ node: attr, messageId: 'unguarded' });
         }

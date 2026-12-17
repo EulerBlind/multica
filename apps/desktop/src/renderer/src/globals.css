@@ -134,10 +134,11 @@ html[lang="zh-TW"] {
    the caption buttons are drawn. Unset (so 0) on macOS, Linux, the web app,
    and in Windows fullscreen. */
 html[data-titlebar-overlay="true"] {
-  --window-controls-inset-end: max(
-    0px,
-    calc(100vw - env(titlebar-area-width, calc(100vw - 138px)) - env(titlebar-area-x, 0px))
-  );
+  --window-controls-inset-end:
+    max(
+      0px,
+      calc(100vw - env(titlebar-area-width, calc(100vw - 138px)) - env(titlebar-area-x, 0px))
+    );
 }
 
 @source "../../../../../packages/ui/**/*.tsx";

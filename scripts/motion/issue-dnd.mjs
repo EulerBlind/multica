@@ -34,8 +34,8 @@ async function ensureTodoIssue(api) {
   const issues = Array.isArray(res) ? res : (res?.issues ?? res?.items ?? []);
   const existing = issues.find((issue) => issue.status === 'todo');
   if (existing) {
-return existing;
-}
+    return existing;
+  }
   return api('POST', '/api/issues', { title: 'Motion DnD fixture', status: 'todo' });
 }
 
@@ -43,8 +43,8 @@ async function dragCardToColumn(page, cardLocator, targetColumnLocator) {
   const cardBox = await cardLocator.boundingBox();
   const targetBox = await targetColumnLocator.boundingBox();
   if (!cardBox || !targetBox) {
-throw new Error('board card or target column missing');
-}
+    throw new Error('board card or target column missing');
+  }
 
   const startX = cardBox.x + cardBox.width / 2;
   const startY = cardBox.y + cardBox.height / 2;

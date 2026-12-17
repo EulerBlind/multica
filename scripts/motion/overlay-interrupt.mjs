@@ -20,8 +20,8 @@ function watchOpacity(page, selector) {
     window.__overlayOpacity = state;
     const frame = () => {
       if (state.stopped) {
-return;
-}
+        return;
+      }
       const el = document.querySelector(sel);
       state.values.push(el ? Math.round(Number(getComputedStyle(el).opacity) * 1000) / 10 : 0);
       requestAnimationFrame(frame);

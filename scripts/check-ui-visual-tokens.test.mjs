@@ -15,35 +15,35 @@ test(
   'rejects raw Tailwind palette colors, raw shadows, var shadows, cubic-bezier, ' +
   'arbitrary z, and default text size ramp',
   () => {
-  assert.deepEqual(
-    findings(
-      [
-        '',
-        '      const el = (',
-        '        <div className="bg-amber-500/10 dark:text-emerald-400 border-rose-600 ' +
+    assert.deepEqual(
+      findings(
+        [
+          '',
+          '      const el = (',
+          '        <div className="bg-amber-500/10 dark:text-emerald-400 border-rose-600 ' +
           'shadow-md hover:shadow-lg shadow-[var(--menu-shadow)] ' +
           'ease-[cubic-bezier(0.23,1,0.32,1)] z-[100] text-xs md:text-sm ' +
           'text-sm/relaxed text-xs/[1.4]" />',
-        '      );',
-        '    ',
-      ].join('\n'),
-    ),
-    [
-      'raw-color:bg-amber-500/10',
-      'raw-color:dark:text-emerald-400',
-      'raw-color:border-rose-600',
-      'raw-shadow:shadow-md',
-      'raw-shadow:hover:shadow-lg',
-      'var-shadow:shadow-[var(--menu-shadow)]',
-      'cubic-bezier:ease-[cubic-bezier(0.23,1,0.32,1)]',
-      'arbitrary-z:z-[100]',
-      'raw-text-size:text-xs',
-      'raw-text-size:md:text-sm',
-      'raw-text-size:text-sm/relaxed',
-      'raw-text-size:text-xs/[1.4]',
-    ],
-  );
-});
+          '      );',
+          '    ',
+        ].join('\n'),
+      ),
+      [
+        'raw-color:bg-amber-500/10',
+        'raw-color:dark:text-emerald-400',
+        'raw-color:border-rose-600',
+        'raw-shadow:shadow-md',
+        'raw-shadow:hover:shadow-lg',
+        'var-shadow:shadow-[var(--menu-shadow)]',
+        'cubic-bezier:ease-[cubic-bezier(0.23,1,0.32,1)]',
+        'arbitrary-z:z-[100]',
+        'raw-text-size:text-xs',
+        'raw-text-size:md:text-sm',
+        'raw-text-size:text-sm/relaxed',
+        'raw-text-size:text-xs/[1.4]',
+      ],
+    );
+  });
 
 test('accepts semantic tokens, role-named typography scale, custom inset shadows, and standard utilities', () => {
   assert.deepEqual(

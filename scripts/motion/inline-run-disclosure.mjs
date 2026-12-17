@@ -29,8 +29,8 @@ async function findIssueWithRun(api) {
     const tasks = await api('GET', `/api/issues/${issue.id}/task-runs`).catch(() => []);
     const list = Array.isArray(tasks) ? tasks : (tasks?.tasks ?? tasks?.items ?? []);
     if (list.length > 0) {
-return issue;
-}
+      return issue;
+    }
   }
   throw new Error(
     'no issue with an inline run found; run ' +
@@ -44,36 +44,36 @@ function watchDisclosure(page) {
     window.__runDisclosure = state;
     const parseAngle = (el) => {
       if (!el) {
-return null;
-}
+        return null;
+      }
       const rot = getComputedStyle(el).rotate;
       if (rot && rot !== 'none') {
         const match = rot.match(/(-?[\d.]+)deg/);
         if (match) {
-return Math.round(Number(match[1]) * 10) / 10;
-}
+          return Math.round(Number(match[1]) * 10) / 10;
+        }
       }
       const tf = getComputedStyle(el).transform;
       if (!tf || tf === 'none') {
-return 0;
-}
+        return 0;
+      }
       const m = tf.match(/matrix\(([^)]+)\)/);
       if (!m) {
-return 0;
-}
+        return 0;
+      }
       const [a, b] = m[1].split(',').map(Number);
       return Math.round(((Math.atan2(b, a) * 180) / Math.PI) * 10) / 10;
     };
     const frame = () => {
       if (state.stopped) {
-return;
-}
+        return;
+      }
       const trigger = document.querySelector(triggerSel);
       const chevron = document.querySelector(chevronSel);
       const angle = parseAngle(chevron);
       if (angle !== null) {
-state.angles.push(angle);
-}
+        state.angles.push(angle);
+      }
       const regionId = trigger?.getAttribute('aria-controls');
       const content = regionId ? document.getElementById(regionId) : null;
       if (content) {

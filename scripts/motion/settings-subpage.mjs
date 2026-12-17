@@ -57,8 +57,8 @@ export default async function settingsSubpage({ open, sample, record, check, che
       window.__settingsSwitch = state;
       const frame = () => {
         if (state.stopped) {
-return;
-}
+          return;
+        }
         const pane = document.querySelector('[data-tab-scroll-root^="settings:appearance"] > div');
         if (pane) {
           state.opacities.push(Math.round(Number(getComputedStyle(pane).opacity) * 1000) / 10);
