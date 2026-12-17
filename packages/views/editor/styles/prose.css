@@ -730,39 +730,43 @@
 }
 
 .rich-text-editor .callout-node[data-tone="important"] {
-  background: color-mix(in srgb, var(--info) 8%, transparent);
-  border-color: color-mix(in srgb, var(--info) 22%, transparent);
+  background: color-mix(in sRGB, var(--info) 8%, transparent);
+  border-color: color-mix(in sRGB, var(--info) 22%, transparent);
 }
+
 .dark .rich-text-editor .callout-node[data-tone="important"] {
-  background: color-mix(in srgb, var(--info) 11%, transparent);
-  border-color: color-mix(in srgb, var(--info) 24%, transparent);
+  background: color-mix(in sRGB, var(--info) 11%, transparent);
+  border-color: color-mix(in sRGB, var(--info) 24%, transparent);
 }
 
 .rich-text-editor .callout-node[data-tone="tip"] {
-  background: color-mix(in srgb, var(--success) 8%, transparent);
-  border-color: color-mix(in srgb, var(--success) 22%, transparent);
+  background: color-mix(in sRGB, var(--success) 8%, transparent);
+  border-color: color-mix(in sRGB, var(--success) 22%, transparent);
 }
+
 .dark .rich-text-editor .callout-node[data-tone="tip"] {
-  background: color-mix(in srgb, var(--success) 11%, transparent);
-  border-color: color-mix(in srgb, var(--success) 24%, transparent);
+  background: color-mix(in sRGB, var(--success) 11%, transparent);
+  border-color: color-mix(in sRGB, var(--success) 24%, transparent);
 }
 
 .rich-text-editor .callout-node[data-tone="warning"] {
-  background: color-mix(in srgb, var(--warning) 12%, transparent);
-  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+  background: color-mix(in sRGB, var(--warning) 12%, transparent);
+  border-color: color-mix(in sRGB, var(--warning) 30%, transparent);
 }
+
 .dark .rich-text-editor .callout-node[data-tone="warning"] {
-  background: color-mix(in srgb, var(--warning) 11%, transparent);
-  border-color: color-mix(in srgb, var(--warning) 24%, transparent);
+  background: color-mix(in sRGB, var(--warning) 11%, transparent);
+  border-color: color-mix(in sRGB, var(--warning) 24%, transparent);
 }
 
 .rich-text-editor .callout-node[data-tone="caution"] {
-  background: color-mix(in srgb, var(--destructive) 8%, transparent);
-  border-color: color-mix(in srgb, var(--destructive) 22%, transparent);
+  background: color-mix(in sRGB, var(--destructive) 8%, transparent);
+  border-color: color-mix(in sRGB, var(--destructive) 22%, transparent);
 }
+
 .dark .rich-text-editor .callout-node[data-tone="caution"] {
-  background: color-mix(in srgb, var(--destructive) 11%, transparent);
-  border-color: color-mix(in srgb, var(--destructive) 24%, transparent);
+  background: color-mix(in sRGB, var(--destructive) 11%, transparent);
+  border-color: color-mix(in sRGB, var(--destructive) 24%, transparent);
 }
 
 .rich-text-editor .callout-icon-slot {
@@ -786,8 +790,9 @@
 
 .rich-text-editor .callout-node[data-tone="warning"] .callout-icon-slot,
 .callout-tone-option[data-tone="warning"] .callout-tone-option-icon {
-  color: color-mix(in srgb, var(--warning) 72%, var(--foreground));
+  color: color-mix(in sRGB, var(--warning) 72%, var(--foreground));
 }
+
 .dark .rich-text-editor .callout-node[data-tone="warning"] .callout-icon-slot,
 .dark .callout-tone-option[data-tone="warning"] .callout-tone-option-icon {
   color: var(--warning);
@@ -819,7 +824,7 @@
 }
 
 .rich-text-editor .callout-icon-button:hover {
-  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  background: color-mix(in sRGB, var(--foreground) 7%, transparent);
 }
 
 .rich-text-editor .callout-content {

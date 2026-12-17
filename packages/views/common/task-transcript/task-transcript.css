@@ -33,6 +33,7 @@
 
 .rich-text-editor.transcript-prose ul.contains-task-list {
   padding-inline: 0;
+
   --checkbox-size: 0.8125rem;
 }
 

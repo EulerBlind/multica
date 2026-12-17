@@ -33,9 +33,7 @@
 }
 
 /* :where() keeps this below the comment thumbnail and composer caps. */
-.rich-text-editor
-  .image-figure:where(:not([data-sized], [data-pending], [data-display-sized], .image-standalone))
-  .image-content {
+.rich-text-editor .image-figure:where(:not([data-sized], [data-pending], [data-display-sized], .image-standalone)) .image-content {
   width: auto;
   max-width: 100%;
   max-height: 400px;

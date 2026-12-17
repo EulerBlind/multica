@@ -121,10 +121,11 @@ html[lang="zh-TW"] {
    the Chromium Window Controls Overlay env() variables (falling back to the
    standard 138px caption-button cluster) so tabs and the + button stay clear. */
 [data-slot="main-top-bar"][data-titlebar-overlay="true"] {
-  padding-right: max(
-    0px,
-    calc(100vw - env(titlebar-area-width, calc(100vw - 138px)) - env(titlebar-area-x, 0px))
-  );
+  padding-right:
+    max(
+      0px,
+      calc(100vw - env(titlebar-area-width, calc(100vw - 138px)) - env(titlebar-area-x, 0px))
+    );
 }
 
 @source "../../../../../packages/ui/**/*.tsx";
