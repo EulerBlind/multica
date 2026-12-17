@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const usage = `Usage: scripts/co-author [--repo OWNER/REPO] [--amend] TARGET...
 
@@ -29,62 +29,70 @@ Options:
 `;
 
 const REPO_PATTERN = /^[\w.-]+\/[\w.-]+$/;
-const ISSUE_URL_PATTERN =
-  /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/([1-9]\d*)(?:\/(?:commits|files|checks|changes))?\/?(?:[?#].*)?$/;
+const ISSUE_URL_PATTERN = new RegExp(
+  '^https://github\\.com/([\\w.-]+/[\\w.-]+)/(?:pull|issues)/'
+  + '([1-9]\\d*)(?:/(?:commits|files|checks|changes))?/?(?:[?#].*)?$',
+);
 const ISSUE_NUMBER_PATTERN = /^#?([1-9]\d*)$/;
 const LOGIN_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
 
 export function parseArgs(args) {
-  const options = { repo: "", amend: false, targets: [] };
+  const options = { repo: '', amend: false, targets: [] };
   let positional = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (!positional && (arg === "--help" || arg === "-h")) return { help: true };
-    if (!positional && arg === "--") {
+    if (!positional && (arg === '--help' || arg === '-h')) {
+      return { help: true };
+    }
+    if (!positional && arg === '--') {
       positional = true;
       continue;
     }
-    if (!positional && (arg === "--repo" || arg === "-R")) {
+    if (!positional && (arg === '--repo' || arg === '-R')) {
       const value = args[++i];
-      if (!value || value.startsWith("-")) throw new Error(`Missing value for ${arg}`);
+      if (!value || value.startsWith('-')) {
+        throw new Error(`Missing value for ${arg}`);
+      }
       options.repo = value;
-    } else if (!positional && arg === "--amend") {
+    } else if (!positional && arg === '--amend') {
       options.amend = true;
-    } else if (!positional && arg.startsWith("-")) {
+    } else if (!positional && arg.startsWith('-')) {
       throw new Error(`Unknown option: ${arg}`);
     } else {
       options.targets.push(arg);
     }
   }
-  if (!options.targets.length) throw new Error(usage);
+  if (!options.targets.length) {
+    throw new Error(usage);
+  }
   if (options.repo && !REPO_PATTERN.test(options.repo)) {
-    throw new Error("--repo must be OWNER/REPO");
+    throw new Error('--repo must be OWNER/REPO');
   }
   return options;
 }
 
-export function parseTarget(raw, defaultRepo = "") {
-  if (typeof raw !== "string" || !raw.trim()) {
-    throw new Error("Target must be a non-empty GitHub URL, issue/PR number, or username");
+export function parseTarget(raw, defaultRepo = '') {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new Error('Target must be a non-empty GitHub URL, issue/PR number, or username');
   }
   const value = raw.trim();
   const urlMatch = value.match(ISSUE_URL_PATTERN);
   if (urlMatch) {
-    return { kind: "issue", repo: urlMatch[1], number: urlMatch[2], raw: value };
+    return { kind: 'issue', repo: urlMatch[1], number: urlMatch[2], raw: value };
   }
-  if (value.startsWith("@")) {
+  if (value.startsWith('@')) {
     const login = value.slice(1);
     if (!LOGIN_PATTERN.test(login)) {
       throw new Error(`Invalid GitHub username: ${value}`);
     }
-    return { kind: "user", login, raw: value };
+    return { kind: 'user', login, raw: value };
   }
   const numberMatch = value.match(ISSUE_NUMBER_PATTERN);
   if (numberMatch) {
-    return { kind: "issue", repo: defaultRepo || "{owner}/{repo}", number: numberMatch[1], raw: value };
+    return { kind: 'issue', repo: defaultRepo || '{owner}/{repo}', number: numberMatch[1], raw: value };
   }
   if (LOGIN_PATTERN.test(value)) {
-    return { kind: "user", login: value, raw: value };
+    return { kind: 'user', login: value, raw: value };
   }
   throw new Error(
     `Unsupported target "${value}": expected a GitHub PR/issue URL, issue/PR number (#123), or username (@login)`,
@@ -94,9 +102,9 @@ export function parseTarget(raw, defaultRepo = "") {
 const EMAIL_IN_NAME_PATTERN = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 
 export function sanitizeDisplayName(name, fallbackLogin) {
-  const cleaned = (typeof name === "string" ? name : "")
-    .replace(/[\x00-\x1f\x7f<>]/g, " ")
-    .replace(/\s+/g, " ")
+  const cleaned = (typeof name === 'string' ? name : '')
+    .replace(/[\x00-\x1f\x7f<>]/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
   if (!cleaned || EMAIL_IN_NAME_PATTERN.test(cleaned)) {
     return fallbackLogin;
@@ -105,18 +113,18 @@ export function sanitizeDisplayName(name, fallbackLogin) {
 }
 
 export function formatCoAuthor(user) {
-  if (!user || typeof user !== "object") {
-    throw new Error("Unexpected empty response from GitHub user API");
+  if (!user || typeof user !== 'object') {
+    throw new Error('Unexpected empty response from GitHub user API');
   }
-  const login = typeof user.login === "string" ? user.login.trim() : "";
+  const login = typeof user.login === 'string' ? user.login.trim() : '';
   if (!LOGIN_PATTERN.test(login)) {
     throw new Error(`Invalid GitHub login returned by API: "${login}"`);
   }
-  if (login.toLowerCase() === "ghost") {
+  if (login.toLowerCase() === 'ghost') {
     throw new Error('Cannot credit deleted GitHub account "ghost"');
   }
-  if (user.type !== "User") {
-    throw new Error(`Cannot credit "${login}": account type is "${user.type ?? "unknown"}", expected "User"`);
+  if (user.type !== 'User') {
+    throw new Error(`Cannot credit "${login}": account type is "${user.type ?? 'unknown'}", expected "User"`);
   }
   if (!Number.isSafeInteger(user.id) || user.id <= 0) {
     throw new Error(`Invalid GitHub user ID for "${login}"`);
@@ -136,36 +144,36 @@ function runCommand(command, args, { input, cwd } = {}) {
   const result = spawnSync(command, args, {
     cwd,
     input,
-    encoding: "utf8",
+    encoding: 'utf8',
     timeout: 60_000,
     maxBuffer: 4 * 1024 * 1024,
-    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
   });
   return {
     status: result.status ?? 1,
-    stdout: result.stdout ?? "",
-    stderr: result.error?.message ?? result.stderr ?? "",
+    stdout: result.stdout ?? '',
+    stderr: result.error?.message ?? result.stderr ?? '',
   };
 }
 
 function runGh(args) {
-  return runCommand("gh", args);
+  return runCommand('gh', args);
 }
 
 function runGit(args, options) {
-  return runCommand("git", args, options);
+  return runCommand('git', args, options);
 }
 
 function checked(runner, name, args, options) {
   const result = runner(args, options);
   if (result.status !== 0) {
-    throw new Error(result.stderr.trim() || `${name} ${args.slice(0, 2).join(" ")} failed`);
+    throw new Error(result.stderr.trim() || `${name} ${args.slice(0, 2).join(' ')} failed`);
   }
   return result.stdout;
 }
 
 function fetchJson(gh, endpoint) {
-  const raw = checked(gh, "gh", ["api", endpoint]);
+  const raw = checked(gh, 'gh', ['api', endpoint]);
   try {
     return JSON.parse(raw);
   } catch (error) {
@@ -174,16 +182,18 @@ function fetchJson(gh, endpoint) {
 }
 
 function resolveLogin(gh, target) {
-  if (target.kind === "user") return target.login;
+  if (target.kind === 'user') {
+    return target.login;
+  }
   const issue = fetchJson(gh, `repos/${target.repo}/issues/${target.number}`);
-  const login = typeof issue?.user?.login === "string" ? issue.user.login.trim() : "";
+  const login = typeof issue?.user?.login === 'string' ? issue.user.login.trim() : '';
   if (!login) {
     throw new Error(`Could not determine author for ${target.raw}`);
   }
-  if (login.toLowerCase() === "ghost") {
+  if (login.toLowerCase() === 'ghost') {
     throw new Error(`Cannot credit deleted GitHub account "ghost" (${target.raw})`);
   }
-  if (issue.user.type && issue.user.type !== "User") {
+  if (issue.user.type && issue.user.type !== 'User') {
     throw new Error(
       `Cannot credit "${login}" (${target.raw}): account type is "${issue.user.type}", expected "User"`,
     );
@@ -194,14 +204,16 @@ function resolveLogin(gh, target) {
 function existingCoAuthorEmails(git, headMessage) {
   const trailerBlock = checked(
     git,
-    "git",
-    ["interpret-trailers", "--no-divider", "--only-trailers", "--only-input"],
+    'git',
+    ['interpret-trailers', '--no-divider', '--only-trailers', '--only-input'],
     { input: headMessage },
   );
   const emails = new Set();
   for (const line of trailerBlock.split(/\r?\n/)) {
     const match = line.match(/^co-authored-by:\s*.*<([^>]+)>\s*$/i);
-    if (match) emails.add(match[1].trim().toLowerCase());
+    if (match) {
+      emails.add(match[1].trim().toLowerCase());
+    }
   }
   return emails;
 }
@@ -244,29 +256,29 @@ export function runCoAuthor(
     const entries = [...resolvedById.values()];
 
     if (options.amend) {
-      const headMessage = checked(git, "git", ["log", "-1", "--format=format:%B", "HEAD"]);
+      const headMessage = checked(git, 'git', ['log', '-1', '--format=format:%B', 'HEAD']);
       const existingEmails = existingCoAuthorEmails(git, headMessage);
       const missing = entries.filter((entry) => !existingEmails.has(entry.email.toLowerCase()));
       if (!missing.length) {
-        log("HEAD already credits all specified co-authors; no changes made.");
+        log('HEAD already credits all specified co-authors; no changes made.');
       } else {
-        directory = mkdtempSync(join(tmpdir(), "co-author-"));
-        const msgFile = join(directory, "COMMIT_EDITMSG");
+        directory = mkdtempSync(join(tmpdir(), 'co-author-'));
+        const msgFile = join(directory, 'COMMIT_EDITMSG');
         writeFileSync(msgFile, headMessage, { mode: 0o600 });
-        checked(git, "git", [
-          "interpret-trailers",
-          "--no-divider",
-          "--in-place",
-          ...missing.flatMap((entry) => ["--trailer", entry.line]),
+        checked(git, 'git', [
+          'interpret-trailers',
+          '--no-divider',
+          '--in-place',
+          ...missing.flatMap((entry) => ['--trailer', entry.line]),
           msgFile,
         ]);
-        checked(git, "git", [
-          "commit",
-          "--amend",
-          "--only",
-          "--allow-empty",
-          "--cleanup=verbatim",
-          "-F",
+        checked(git, 'git', [
+          'commit',
+          '--amend',
+          '--only',
+          '--allow-empty',
+          '--cleanup=verbatim',
+          '-F',
           msgFile,
         ]);
         log(`Amended HEAD with ${missing.length} Co-authored-by trailer(s).`);
@@ -281,7 +293,9 @@ export function runCoAuthor(
     log(error.message);
     return 1;
   } finally {
-    if (directory) rmSync(directory, { recursive: true, force: true });
+    if (directory) {
+      rmSync(directory, { recursive: true, force: true });
+    }
   }
 }
 
