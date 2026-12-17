@@ -24,10 +24,10 @@ export default [
   },
   // Test doubles stand in for real fields and may handle keys freely.
   {
-    files: ["**/*.{jsx,tsx}"],
-    ignores: ["**/*.test.{jsx,tsx}", "**/test/**"],
+    files: ['**/*.{jsx,tsx}'],
+    ignores: ['**/*.test.{jsx,tsx}', '**/test/**'],
     rules: {
-      "multica-ime/composition-guard": "error",
+      'multica-ime/composition-guard': 'error',
     },
   },
   // React Hooks rules apply to .ts files too — hooks (useEffect, useCallback,

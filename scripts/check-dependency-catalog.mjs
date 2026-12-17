@@ -67,7 +67,8 @@ const isCatalogSpec = (spec) => spec.startsWith('catalog:');
 const isWorkspaceSpec = (spec) => spec.startsWith('workspace:');
 
 /**
- * @param {{ catalog: Map<string, string>, workspaces: { dir: string, manifest: object }[], allowlist?: Map<string, string> }} input
+ * @param {{ catalog: Map<string, string>, workspaces: { dir: string, manifest: object }[],
+ *   allowlist?: Map<string, string> }} input
  * @returns {string[]} human-readable violations
  */
 export function catalogViolations({ catalog, workspaces, allowlist: allowed = new Map() }) {

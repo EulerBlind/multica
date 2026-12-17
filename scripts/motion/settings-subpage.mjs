@@ -3,17 +3,18 @@
 // troubleshooting disclosure).
 //
 //   make up C=api,web ARGS="--ephemeral"
-//   make env-exec ARGS="-- node scripts/motion/capture.mjs scripts/motion/settings-subpage.mjs --out ../motion/settings-subpage"
+//   make env-exec ARGS="-- node scripts/motion/capture.mjs \
+//   scripts/motion/settings-subpage.mjs --out ../motion/settings-subpage"
 //
 // Works against any default `make up` workspace without extra fixtures.
 // Covers normal motion, OS `prefers-reduced-motion: reduce`, and the
 // Appearance Reduce motion setting.
 
 const PASSES = [
-  { name: "motion", options: {} },
-  { name: "system reduced motion", options: { reducedMotion: true }, reduced: true },
+  { name: 'motion', options: {} },
+  { name: 'system reduced motion', options: { reducedMotion: true }, reduced: true },
   {
-    name: "Appearance Reduce motion",
+    name: 'Appearance Reduce motion',
     options: { storage: { multica_appearance: JSON.stringify({ state: { reduceMotion: true }, version: 0 }) } },
     reduced: true,
   },
@@ -24,16 +25,16 @@ const TROUBLE_TRIGGER = `${DIALOG} [data-slot="collapsible-trigger"]`;
 const TROUBLE_PANEL = `${DIALOG} [data-slot="collapsible-content"]`;
 
 async function openConnectDialog(open, options) {
-  const page = await open("/runtimes", options);
-  const viewCommands = page.getByRole("button", { name: /View commands/i }).first();
-  const addTrigger = page.getByRole("button", { name: /^Add\b/i }).first();
+  const page = await open('/runtimes', options);
+  const viewCommands = page.getByRole('button', { name: /View commands/i }).first();
+  const addTrigger = page.getByRole('button', { name: /^Add\b/i }).first();
   await page.waitForTimeout(1000);
   if (await viewCommands.isVisible().catch(() => false)) {
     await viewCommands.click();
   } else {
     await addTrigger.waitFor({ timeout: 30000 });
     await addTrigger.click();
-    await page.getByRole("menuitem", { name: /Other machine/i }).click();
+    await page.getByRole('menuitem', { name: /Other machine/i }).click();
   }
   await page.waitForSelector(TROUBLE_TRIGGER, { timeout: 15000 });
   await page.waitForTimeout(500);
@@ -41,13 +42,13 @@ async function openConnectDialog(open, options) {
 }
 
 export default async function settingsSubpage({ open, sample, record, check, checks, args }) {
-  const at = args.indexOf("--locale");
-  const locale = at >= 0 ? args[at + 1] : "en-US";
+  const at = args.indexOf('--locale');
+  const locale = at >= 0 ? args[at + 1] : 'en-US';
   const { track, monotonic, animated, instant } = checks;
 
   for (const pass of PASSES) {
     // 1. Settings sub-page switch (content fade+rise under motion, instant under reduced motion)
-    const settingsPage = await open("/settings?tab=profile", { ...pass.options, locale });
+    const settingsPage = await open('/settings?tab=profile', { ...pass.options, locale });
     await settingsPage.waitForSelector('[data-tab-scroll-root="settings:profile:"]', { timeout: 60000 });
     await settingsPage.waitForTimeout(800);
 
@@ -55,7 +56,9 @@ export default async function settingsSubpage({ open, sample, record, check, che
       const state = { opacities: [], stopped: false };
       window.__settingsSwitch = state;
       const frame = () => {
-        if (state.stopped) return;
+        if (state.stopped) {
+return;
+}
         const pane = document.querySelector('[data-tab-scroll-root^="settings:appearance"] > div');
         if (pane) {
           state.opacities.push(Math.round(Number(getComputedStyle(pane).opacity) * 1000) / 10);
@@ -90,7 +93,7 @@ export default async function settingsSubpage({ open, sample, record, check, che
       () => trigger.click(),
       { quietMs: 500 },
     );
-    const dialogHeightOpen = track(expandFrames, "dialog", "h");
+    const dialogHeightOpen = track(expandFrames, 'dialog', 'h');
     check(`${pass.name}, troubleshooting open: dialog grows monotonically`, monotonic(dialogHeightOpen));
     if (pass.reduced) {
       check(`${pass.name}, troubleshooting open: dialog height snaps instantly`, instant(dialogHeightOpen));
@@ -105,7 +108,7 @@ export default async function settingsSubpage({ open, sample, record, check, che
       () => trigger.click(),
       { quietMs: 500 },
     );
-    const dialogHeightClose = track(collapseFrames, "dialog", "h");
+    const dialogHeightClose = track(collapseFrames, 'dialog', 'h');
     check(`${pass.name}, troubleshooting close: dialog shrinks monotonically`, monotonic(dialogHeightClose));
     if (pass.reduced) {
       check(`${pass.name}, troubleshooting close: dialog height snaps instantly`, instant(dialogHeightClose));
@@ -124,7 +127,7 @@ export default async function settingsSubpage({ open, sample, record, check, che
     width: Math.min((viewport?.width ?? 1280) - Math.max(0, box.x - 24), box.width + 48),
     height: Math.min((viewport?.height ?? 800) - 16, 680),
   };
-  await record(dialogPage, "connect-dialog-troubleshooting", clip, async () => {
+  await record(dialogPage, 'connect-dialog-troubleshooting', clip, async () => {
     const trigger = dialogPage.locator(TROUBLE_TRIGGER).first();
     await trigger.click();
     await dialogPage.waitForTimeout(700);

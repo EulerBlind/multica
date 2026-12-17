@@ -3,7 +3,8 @@
 // immediate re-open).
 //
 //   make up C=api,web ARGS="--ephemeral"
-//   make env-exec ARGS="-- node scripts/motion/capture.mjs scripts/motion/overlay-interrupt.mjs --out ../motion/overlay-interrupt"
+//   make env-exec ARGS="-- node scripts/motion/capture.mjs \
+//   scripts/motion/overlay-interrupt.mjs --out ../motion/overlay-interrupt"
 //
 // Verifies that:
 //   - Enter eases opacity smoothly over multiple frames (`animated`, `monotonic`);
@@ -18,7 +19,9 @@ function watchOpacity(page, selector) {
     const state = { values: [], stopped: false };
     window.__overlayOpacity = state;
     const frame = () => {
-      if (state.stopped) return;
+      if (state.stopped) {
+return;
+}
       const el = document.querySelector(sel);
       state.values.push(el ? Math.round(Number(getComputedStyle(el).opacity) * 1000) / 10 : 0);
       requestAnimationFrame(frame);
@@ -34,20 +37,20 @@ const stopOpacity = (page) =>
   });
 
 async function openIssues(open, options) {
-  const page = await open("/issues", options);
-  const trigger = page.getByRole("button", { name: /^Display$/ }).first();
+  const page = await open('/issues', options);
+  const trigger = page.getByRole('button', { name: /^Display$/ }).first();
   await trigger.waitFor({ timeout: 60000 });
   await page.waitForTimeout(1200);
   return { page, trigger };
 }
 
 export default async function overlayInterrupt({ open, sample, record, check, checks, args }) {
-  const at = args.indexOf("--locale");
-  const locale = at >= 0 ? args[at + 1] : "en-US";
+  const at = args.indexOf('--locale');
+  const locale = at >= 0 ? args[at + 1] : 'en-US';
   const { track, monotonic, animated, instant } = checks;
 
   for (const reducedMotion of [false, true]) {
-    const pass = reducedMotion ? "reduced motion" : "motion";
+    const pass = reducedMotion ? 'reduced motion' : 'motion';
     const { page, trigger } = await openIssues(open, { reducedMotion, locale });
 
     // 1. Clean enter
@@ -60,7 +63,7 @@ export default async function overlayInterrupt({ open, sample, record, check, ch
       { quietMs: 350 },
     );
     const enterOpacity = await stopOpacity(page);
-    const enterY = track(enterFrames, "popover", "y");
+    const enterY = track(enterFrames, 'popover', 'y');
 
     check(`${pass}, enter: popover mounted and opaque`, {
       ok: enterOpacity.at(-1) >= 99 && enterY.length > 0,
@@ -76,8 +79,8 @@ export default async function overlayInterrupt({ open, sample, record, check, ch
     }
 
     // Close cleanly before interrupt check
-    await page.keyboard.press("Escape");
-    await page.waitForSelector(POPOVER, { state: "detached", timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(POPOVER, { state: 'detached', timeout: 5000 });
     await page.waitForTimeout(200);
 
     // 2. Rapid mid-enter interrupt (press Escape 50ms after opening)
@@ -89,7 +92,7 @@ export default async function overlayInterrupt({ open, sample, record, check, ch
       async () => {
         await trigger.click();
         await page.waitForTimeout(50);
-        await page.keyboard.press("Escape");
+        await page.keyboard.press('Escape');
       },
       { quietMs: 400 },
     );
@@ -103,7 +106,7 @@ export default async function overlayInterrupt({ open, sample, record, check, ch
 
     check(`${pass}, mid-enter interrupt: unmounts cleanly`, {
       ok: detachedAfterInterrupt && interruptFrames.at(-1)?.rects.popover === null,
-      detail: detachedAfterInterrupt ? "detached" : "still mounted",
+      detail: detachedAfterInterrupt ? 'detached' : 'still mounted',
     });
     if (reducedMotion) {
       check(`${pass}, mid-enter interrupt: exit lands instantly`, instant(exitSegment));
@@ -113,7 +116,7 @@ export default async function overlayInterrupt({ open, sample, record, check, ch
 
     // 3. Immediate re-open after interrupt
     await trigger.click();
-    await page.waitForSelector(POPOVER, { state: "visible", timeout: 5000 });
+    await page.waitForSelector(POPOVER, { state: 'visible', timeout: 5000 });
     await page.waitForTimeout(250);
     const reopenedOpacity = await page.evaluate((sel) => {
       const el = document.querySelector(sel);
@@ -134,14 +137,14 @@ export default async function overlayInterrupt({ open, sample, record, check, ch
     width: 460,
     height: 460,
   };
-  await record(page, "overlay-interrupt", clip, async () => {
+  await record(page, 'overlay-interrupt', clip, async () => {
     await trigger.click();
     await page.waitForTimeout(450);
-    await page.keyboard.press("Escape");
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(300);
     await trigger.click();
     await page.waitForTimeout(55);
-    await page.keyboard.press("Escape");
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(350);
     await trigger.click();
     await page.waitForTimeout(450);

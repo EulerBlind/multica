@@ -7,10 +7,13 @@
 
 export const NO_RAW_CHECKBOX = {
   selector: [
-    "JSXOpeningElement[name.name='input']:has(JSXAttribute[name.name='type'][value.value='checkbox'])",
-    "JSXOpeningElement[name.name='input']:has(JSXAttribute[name.name='type'] > JSXExpressionContainer > Literal[value='checkbox'])",
-    "JSXOpeningElement[name.name='input']:has(JSXAttribute[name.name='type'] > JSXExpressionContainer > TemplateLiteral[expressions.length=0] > TemplateElement[value.raw='checkbox'])",
-  ].join(", "),
+    'JSXOpeningElement[name.name=\'input\']:has(JSXAttribute[name.name=\'type\'][value.value=\'checkbox\'])',
+    'JSXOpeningElement[name.name=\'input\']:has(JSXAttribute[name.name=\'type\'] > ' +
+      'JSXExpressionContainer > Literal[value=\'checkbox\'])',
+    'JSXOpeningElement[name.name=\'input\']:has(JSXAttribute[name.name=\'type\'] > ' +
+      'JSXExpressionContainer > TemplateLiteral[expressions.length=0] > ' +
+      'TemplateElement[value.raw=\'checkbox\'])',
+  ].join(', '),
   message:
-    "Use Checkbox from @multica/ui/components/ui/checkbox instead of a bare <input type=\"checkbox\">.",
+    'Use Checkbox from @multica/ui/components/ui/checkbox instead of a bare <input type="checkbox">.',
 };

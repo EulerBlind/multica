@@ -9,38 +9,42 @@
 // without overshoot, and verifies reduced motion skips the glide in 1 frame.
 
 const OVERLAY = '[data-slot="issue-drag-overlay"]';
-const BOARD_CARD = "[data-board-card]";
+const BOARD_CARD = '[data-board-card]';
 
 async function openBoard(open, options) {
-  const page = await open("/issues", options);
-  const display = page.getByRole("button", { name: /^Display$/ }).first();
+  const page = await open('/issues', options);
+  const display = page.getByRole('button', { name: /^Display$/ }).first();
   await display.waitFor({ timeout: 60000 });
   await page.waitForTimeout(800);
-  if ((await page.locator("[data-board-scroller]").count()) === 0) {
+  if ((await page.locator('[data-board-scroller]').count()) === 0) {
     await display.click();
     const boardToggle = page.locator('[data-slot="popover-content"] button[title="Board"]').first();
     await boardToggle.waitFor({ timeout: 10000 });
     await boardToggle.click();
-    await page.keyboard.press("Escape");
+    await page.keyboard.press('Escape');
   }
-  await page.waitForSelector("[data-board-scroller]", { timeout: 30000 });
+  await page.waitForSelector('[data-board-scroller]', { timeout: 30000 });
   await page.waitForSelector(BOARD_CARD, { timeout: 30000 });
   await page.waitForTimeout(1000);
   return page;
 }
 
 async function ensureTodoIssue(api) {
-  const res = await api("GET", "/api/issues?limit=50");
+  const res = await api('GET', '/api/issues?limit=50');
   const issues = Array.isArray(res) ? res : (res?.issues ?? res?.items ?? []);
-  const existing = issues.find((issue) => issue.status === "todo");
-  if (existing) return existing;
-  return api("POST", "/api/issues", { title: "Motion DnD fixture", status: "todo" });
+  const existing = issues.find((issue) => issue.status === 'todo');
+  if (existing) {
+return existing;
+}
+  return api('POST', '/api/issues', { title: 'Motion DnD fixture', status: 'todo' });
 }
 
 async function dragCardToColumn(page, cardLocator, targetColumnLocator) {
   const cardBox = await cardLocator.boundingBox();
   const targetBox = await targetColumnLocator.boundingBox();
-  if (!cardBox || !targetBox) throw new Error("board card or target column missing");
+  if (!cardBox || !targetBox) {
+throw new Error('board card or target column missing');
+}
 
   const startX = cardBox.x + cardBox.width / 2;
   const startY = cardBox.y + cardBox.height / 2;
@@ -60,19 +64,21 @@ async function dragCardToColumn(page, cardLocator, targetColumnLocator) {
 }
 
 export default async function issueDnd({ open, sample, record, check, checks, api, args }) {
-  const at = args.indexOf("--locale");
-  const locale = at >= 0 ? args[at + 1] : "en-US";
+  const at = args.indexOf('--locale');
+  const locale = at >= 0 ? args[at + 1] : 'en-US';
   const { track, monotonic, animated, instant } = checks;
 
   const issue = await ensureTodoIssue(api);
 
   for (const reducedMotion of [false, true]) {
-    const pass = reducedMotion ? "reduced motion" : "motion";
-    await api("PUT", `/api/issues/${issue.id}`, { status: "todo" });
+    const pass = reducedMotion ? 'reduced motion' : 'motion';
+    await api('PUT', `/api/issues/${issue.id}`, { status: 'todo' });
 
     const page = await openBoard(open, { reducedMotion, locale });
     const todoCol = page.locator('[data-tab-scroll-root^="board:"][data-tab-scroll-root$=":todo"]').first();
-    const inProgressCol = page.locator('[data-tab-scroll-root^="board:"][data-tab-scroll-root$=":in_progress"]').first();
+    const inProgressCol = page
+      .locator('[data-tab-scroll-root^="board:"][data-tab-scroll-root$=":in_progress"]')
+      .first();
     const card = todoCol.locator(BOARD_CARD).filter({ hasText: issue.identifier }).first();
     await card.waitFor({ timeout: 15000 });
 
@@ -88,8 +94,8 @@ export default async function issueDnd({ open, sample, record, check, checks, ap
 
     const landed = (await inProgressCol.locator(BOARD_CARD).filter({ hasText: issue.identifier }).count()) > 0;
     const overlayDetached = frames.at(-1)?.rects.overlay === null;
-    const x = track(frames, "overlay", "x");
-    const y = track(frames, "overlay", "y");
+    const x = track(frames, 'overlay', 'x');
+    const y = track(frames, 'overlay', 'y');
 
     check(`${pass}, drop: card landed in target column`, {
       ok: landed,
@@ -97,7 +103,7 @@ export default async function issueDnd({ open, sample, record, check, checks, ap
     });
     check(`${pass}, drop: drag overlay unmounts after landing`, {
       ok: overlayDetached,
-      detail: overlayDetached ? "unmounted" : "still mounted",
+      detail: overlayDetached ? 'unmounted' : 'still mounted',
     });
 
     if (reducedMotion) {
@@ -112,22 +118,27 @@ export default async function issueDnd({ open, sample, record, check, checks, ap
   }
 
   // Record 2x GIF of the drag lift and drop glide
-  await api("PUT", `/api/issues/${issue.id}`, { status: "todo" });
+  await api('PUT', `/api/issues/${issue.id}`, { status: 'todo' });
   const page = await openBoard(open, { locale });
   const todoCol = page.locator('[data-tab-scroll-root^="board:"][data-tab-scroll-root$=":todo"]').first();
-  const inProgressCol = page.locator('[data-tab-scroll-root^="board:"][data-tab-scroll-root$=":in_progress"]').first();
+  const inProgressCol = page
+    .locator('[data-tab-scroll-root^="board:"][data-tab-scroll-root$=":in_progress"]')
+    .first();
   const todoBox = await todoCol.boundingBox();
   const inProgressBox = await inProgressCol.boundingBox();
   const clipX = Math.max(0, Math.min(todoBox.x, inProgressBox.x) - 16);
   const clip = {
     x: clipX,
     y: Math.max(0, Math.min(todoBox.y, inProgressBox.y) - 48),
-    width: Math.min(1440 - clipX, Math.max(todoBox.x + todoBox.width, inProgressBox.x + inProgressBox.width) - clipX + 140),
+    width: Math.min(
+      1440 - clipX,
+      Math.max(todoBox.x + todoBox.width, inProgressBox.x + inProgressBox.width) - clipX + 140,
+    ),
     height: 440,
   };
   const card = todoCol.locator(BOARD_CARD).filter({ hasText: issue.identifier }).first();
   await card.waitFor({ timeout: 15000 });
-  await record(page, "issue-dnd", clip, async () => {
+  await record(page, 'issue-dnd', clip, async () => {
     await dragCardToColumn(page, card, inProgressCol);
     await page.waitForTimeout(180);
     await page.mouse.up();
@@ -135,5 +146,5 @@ export default async function issueDnd({ open, sample, record, check, checks, ap
   });
 
   // Restore original status
-  await api("PUT", `/api/issues/${issue.id}`, { status: "todo" });
+  await api('PUT', `/api/issues/${issue.id}`, { status: 'todo' });
 }

@@ -13,18 +13,18 @@
  * Run: node scripts/check-ui-reduced-motion.mjs
  */
 
-import { readFileSync, realpathSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-import { classGroups, repoPath, sourceFiles } from "./ui-class-groups.mjs";
-import { isProductSource, productRoots } from "./check-ui-visual-tokens.mjs";
+import { classGroups, repoPath, sourceFiles } from './ui-class-groups.mjs';
+import { isProductSource, productRoots } from './check-ui-visual-tokens.mjs';
 
 const animatedUtilityRe = /^animate-(?:spin|pulse|ping|bounce)$/;
 const reducedMotionStopRe = /^motion-reduce:(?:!)?(?:animate-none|\[animation:none\])!?$/;
 
 function utilityName(token) {
-  const withoutVariant = token.slice(token.lastIndexOf(":") + 1);
-  return withoutVariant.replace(/^!/, "").replace(/!$/, "");
+  const withoutVariant = token.slice(token.lastIndexOf(':') + 1);
+  return withoutVariant.replace(/^!/, '').replace(/!$/, '');
 }
 
 export function classGroupViolations(strings) {
@@ -57,7 +57,7 @@ export function reducedMotionViolations(sourceText, filePath) {
 function main() {
   const files = sourceFiles(productRoots).filter((file) => isProductSource(repoPath(file)));
   const violations = files.flatMap((file) =>
-    reducedMotionViolations(readFileSync(file, "utf8"), file),
+    reducedMotionViolations(readFileSync(file, 'utf8'), file),
   );
 
   if (violations.length > 0) {
@@ -68,7 +68,8 @@ function main() {
       );
     }
     console.error(
-      "\nPair every animate-spin / animate-pulse / animate-ping / animate-bounce utility with `motion-reduce:animate-none` so OS reduced-motion stops it.",
+      '\nPair every animate-spin / animate-pulse / animate-ping / animate-bounce utility ' +
+      'with `motion-reduce:animate-none` so OS reduced-motion stops it.',
     );
     process.exit(1);
   }
