@@ -143,6 +143,8 @@ var concurrentIndexCleanups = map[string]string{
 	"860_issue_unread_issue_idx":                                "idx_issue_unread_issue",
 	"859_task_supplement_issue_idx":                             "idx_task_supplement_issue",
 	"858_task_supplement_capability_issue_idx":                  "idx_task_supplement_capability_issue",
+	"857_comment_delivery_obligation_agent_idx":                 "idx_comment_delivery_obligation_agent",
+	"856_comment_delivery_obligation_workspace_issue_idx":       "idx_comment_delivery_obligation_workspace_issue",
 	"851_runtime_rate_limit_workspace_idx":                      "idx_runtime_rate_limit_workspace_id",
 	"850_comment_delivery_obligation_due_idx":                   "idx_comment_delivery_obligation_due",
 	"849_comment_delivery_obligation_unique_idx":                "uq_comment_delivery_obligation_target",
