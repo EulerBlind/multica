@@ -19,30 +19,30 @@
  * Run: node scripts/check-ui-visual-tokens.mjs
  */
 
-import { readFileSync, realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-import { classGroups, repoPath, sourceFiles } from './ui-class-groups.mjs';
+import { classGroups, repoPath, sourceFiles } from "./ui-class-groups.mjs";
 
 export const productRoots = [
-  'packages/ui',
-  'packages/views',
-  'apps/desktop/src',
-  'apps/web',
+  "packages/ui",
+  "packages/views",
+  "apps/desktop/src",
+  "apps/web",
 ];
 
 export function isProductSource(relativePath) {
   if (
-    relativePath.startsWith('apps/web/features/landing/') ||
-    relativePath.startsWith('apps/web/app/(landing)/')
+    relativePath.startsWith("apps/web/features/landing/") ||
+    relativePath.startsWith("apps/web/app/(landing)/")
   ) {
     return false;
   }
   if (
     /\.test\.[^/]+$/.test(relativePath) ||
     /\.spec\.[^/]+$/.test(relativePath) ||
-    relativePath.includes('/test/') ||
-    relativePath.includes('/__tests__/')
+    relativePath.includes("/test/") ||
+    relativePath.includes("/__tests__/")
   ) {
     return false;
   }
@@ -50,18 +50,13 @@ export function isProductSource(relativePath) {
 }
 
 const colorFamilies =
-  'red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|' +
-  'fuchsia|pink|rose|slate|gray|zinc|neutral|stone';
+  "red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone";
 const rawColorRe = new RegExp(
-  `^(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|accent|divide|` +
-  `placeholder|shadow)-(?:${colorFamilies})-(?:50|100|200|300|400|500|600|700|800|` +
-  `900|950)(?:/\\d+|/\\[[^\\]]+\\])?$`,
+  `^(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|accent|divide|placeholder|shadow)-(?:${colorFamilies})-(?:50|100|200|300|400|500|600|700|800|900|950)(?:/\\d+|/\\[[^\\]]+\\])?$`,
 );
 const rawShadowRe = /^shadow-(?:2xs|xs|sm|md|lg|xl|2xl)$/;
-const tokenizedVarShadowRe = new RegExp(
-  '^shadow-\\[var\\(--(?:surface-shadow|menu-shadow|floating-shadow|tooltip-shadow|' +
-  'page-shadow|board-card-shadow)(?:,[^\\]]+)?\\)\\]$',
-);
+const tokenizedVarShadowRe =
+  /^shadow-\[var\(--(?:surface-shadow|menu-shadow|floating-shadow|tooltip-shadow|page-shadow|board-card-shadow)(?:,[^\]]+)?\)\]$/;
 const cubicBezierRe = /^ease-\[cubic-bezier\([^\]]+\)\]$/;
 const arbitraryZRe = /^z-\[[^\]]+\]$/;
 // Role-named typography scale (`--text-micro`, `--text-caption`, `--text-label`,
@@ -70,47 +65,65 @@ const arbitraryZRe = /^z-\[[^\]]+\]$/;
 // `text-base` (16px mobile input zoom floor), `text-2xl` (emoji containers), and
 // `text-4xl+` (editorial hero display headlines) are intentionally left outside.
 const rawTextSizeRe = /^text-(?:xs|sm|lg|xl|3xl)(?:\/[^\s]+)?$/;
+const definedTypeScale = new Set([
+  "text-micro",
+  "text-caption",
+  "text-label",
+  "text-body",
+  "text-body-lg",
+  "text-title-sm",
+  "text-title",
+  "text-title-lg",
+  "text-display-sm",
+  "text-display",
+]);
+const semanticTypeScalePrefixRe =
+  /^text-(?:micro|caption|label|body|title|display)-[a-z0-9-]+(?:\/[^\s]+)?$/;
 
 function utilityName(token) {
-  const withoutVariant = token.slice(token.lastIndexOf(':') + 1);
-  return withoutVariant.replace(/^!/, '').replace(/!$/, '');
+  const withoutVariant = token.slice(token.lastIndexOf(":") + 1);
+  return withoutVariant.replace(/^!/, "").replace(/!$/, "");
 }
 
 function classify(token) {
   const utility = utilityName(token);
   if (rawColorRe.test(utility)) {
-    return 'raw-color';
+    return "raw-color";
   }
   if (rawShadowRe.test(utility)) {
-    return 'raw-shadow';
+    return "raw-shadow";
   }
   if (tokenizedVarShadowRe.test(utility)) {
-    return 'var-shadow';
+    return "var-shadow";
   }
   if (cubicBezierRe.test(utility)) {
-    return 'cubic-bezier';
+    return "cubic-bezier";
   }
   if (arbitraryZRe.test(utility)) {
-    return 'arbitrary-z';
+    return "arbitrary-z";
   }
   if (rawTextSizeRe.test(utility)) {
-    return 'raw-text-size';
+    return "raw-text-size";
+  }
+  const baseUtility = utility.split("/")[0];
+  if (
+    semanticTypeScalePrefixRe.test(utility) &&
+    !definedTypeScale.has(baseUtility) &&
+    !baseUtility.startsWith("text-display-chip")
+  ) {
+    return "unknown-text-scale";
   }
   return null;
 }
 
 const HINTS = {
-  'raw-color': 'use a semantic color token (e.g. text-warning, bg-success/10, border-destructive/30)',
-  'raw-shadow': 'use a semantic elevation token (shadow-surface, shadow-menu, shadow-floating, shadow-tooltip)',
-  'var-shadow':
-    'use the @theme shadow alias (shadow-surface, shadow-menu, shadow-floating, ' +
-    'shadow-page, shadow-board-card)',
-  'cubic-bezier': 'use ease-ui-out or ease-ui-in from packages/ui/styles/tokens.css',
-  'arbitrary-z': 'use a z-layer token (z-sticky, z-chrome, z-overlay, z-popover, z-devtools) or numeric z-*',
-  'raw-text-size':
-    'use the role-named typography scale in packages/ui/styles/tokens.css ' +
-    '(text-micro, text-caption, text-label, text-body, text-title-sm, text-title, ' +
-    'text-title-lg, text-display-sm, text-display)',
+  "raw-color": "use a semantic color token (e.g. text-warning, bg-success/10, border-destructive/30)",
+  "raw-shadow": "use a semantic elevation token (shadow-surface, shadow-menu, shadow-floating, shadow-tooltip)",
+  "var-shadow": "use the @theme shadow alias (shadow-surface, shadow-menu, shadow-floating, shadow-page, shadow-board-card)",
+  "cubic-bezier": "use ease-ui-out or ease-ui-in from packages/ui/styles/tokens.css",
+  "arbitrary-z": "use a z-layer token (z-sticky, z-chrome, z-overlay, z-popover, z-devtools) or numeric z-*",
+  "raw-text-size": "use the role-named typography scale in packages/ui/styles/tokens.css (text-micro, text-caption, text-label, text-body, text-title-sm, text-title, text-title-lg, text-display-sm, text-display)",
+  "unknown-text-scale": "unknown type scale step — use a defined step from packages/ui/styles/tokens.css (text-micro, text-caption, text-label, text-body, text-body-lg, text-title-sm, text-title, text-title-lg, text-display-sm, text-display)",
 };
 
 export function visualTokenViolations(sourceText, filePath) {
@@ -119,13 +132,9 @@ export function visualTokenViolations(sourceText, filePath) {
   for (const strings of classGroups(sourceText, filePath)) {
     for (const string of strings) {
       for (const token of string.text.split(/\s+/)) {
-        if (!token) {
-          continue;
-        }
+        if (!token) continue;
         const kind = classify(token);
-        if (!kind) {
-          continue;
-        }
+        if (!kind) continue;
         violations.push({
           file,
           line: string.line,
@@ -143,7 +152,7 @@ export function visualTokenViolations(sourceText, filePath) {
 function main() {
   const files = sourceFiles(productRoots).filter((file) => isProductSource(repoPath(file)));
   const violations = files.flatMap((file) =>
-    visualTokenViolations(readFileSync(file, 'utf8'), file),
+    visualTokenViolations(readFileSync(file, "utf8"), file),
   );
 
   if (violations.length > 0) {
