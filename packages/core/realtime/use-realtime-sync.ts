@@ -1435,6 +1435,13 @@ export function useRealtimeSync(
           } else {
             closeUsageWindow(issueId);
             refreshIssueRuns(issueId);
+            // A child or blocker run starting/ending changes its parent or
+            // blocked issue's waiting signal (child_done / blockers_done).
+            if (wsId) {
+              debouncedRefresh(`issue-waiting-summaries:${wsId}`, () => {
+                qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
+              });
+            }
           }
           if (isTerminalTaskEvent && issueId) {
             if (msg.type === "task:completed" && wsId && taskId) {
@@ -1487,6 +1494,7 @@ export function useRealtimeSync(
                   qc.invalidateQueries({ queryKey: detailKey });
                 }
                 qc.invalidateQueries({ queryKey: ["issue-wakeup-summaries", wsId] });
+                qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
               }
             });
             // A rule shows how the run it started ended (last_task_status).
@@ -1658,6 +1666,14 @@ export function useRealtimeSync(
             qc.invalidateQueries({ queryKey: summariesKey });
           });
         }
+        // Status, parent, or blocker changes can flip child_done / blockers_done
+        // waiting signals on related issues even when this issue itself was not
+        // listed in the waiting summary.
+        if (payload.status_changed || payload.parent_changed || payload.blockers_changed) {
+          debouncedRefresh(`issue-waiting-summaries:${wsId}`, () => {
+            qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
+          });
+        }
         refreshRelationsAfterIssueUpdated(qc, wsId, payload);
         onIssueUpdated(qc, wsId, issue, {
           assigneeChanged: payload.assignee_changed,
@@ -1709,6 +1725,9 @@ export function useRealtimeSync(
         refreshRelationsAfterIssueDeleted(qc, wsId, issue_id);
         onIssueDeleted(qc, wsId, issue_id);
         void onInboxIssueDeleted(qc, wsId, issue_id);
+        debouncedRefresh(`issue-waiting-summaries:${wsId}`, () => {
+          qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
+        });
       }
     });
 
@@ -1729,6 +1748,7 @@ export function useRealtimeSync(
         void refreshIssueUnread(qc, workspace_id);
         debouncedRefresh(`issue-wakeup-summaries:${workspace_id}`, () => {
           qc.invalidateQueries({ queryKey: ["issue-wakeup-summaries", workspace_id] });
+          qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", workspace_id] });
         });
       }
     });
@@ -1991,6 +2011,7 @@ export function useRealtimeSync(
         if (wsId) {
           debouncedRefresh(`issue-wakeup-summaries:${wsId}`, () => {
             qc.invalidateQueries({ queryKey: ["issue-wakeup-summaries", wsId] });
+            qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
           });
           if (issue_id) refreshIssueWakeups(wsId, issue_id);
         }
