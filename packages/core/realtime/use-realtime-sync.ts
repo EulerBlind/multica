@@ -74,7 +74,11 @@ import {
   invalidateLastActivitySortedIssueLists,
   invalidateUpdatedAtSortedIssueLists,
 } from "../issues/cache-coordinator";
-import { refreshIssueQueries } from "../issues/projection-refresh";
+import {
+  refreshRelationsAfterIssueCreated,
+  refreshRelationsAfterIssueDeleted,
+  refreshRelationsAfterIssueUpdated,
+} from "../issues/relation-refresh";
 import { issueSystemWakeupsOptions, issueWakeupsOptions } from "../issues/wakeups";
 import {
   discardCoalescedRefreshes,
@@ -1558,10 +1562,6 @@ export function useRealtimeSync(
     const unsubIssueUpdated = ws.on("issue:updated", (p) => {
       const payload = p as IssueUpdatedPayload;
       const { issue } = payload;
-      if (payload.status_changed || payload.parent_changed || payload.stage_changed || payload.blockers_changed) {
-        const wsId = getCurrentWsId();
-        if (wsId) refreshIssueQueries(qc, wsId);
-      }
       if (!issue?.id) return;
       const subtreeFilter = {
         queryKey: issueKeys.tasksAll(),
@@ -1599,6 +1599,7 @@ export function useRealtimeSync(
             qc.invalidateQueries({ queryKey: summariesKey });
           });
         }
+        refreshRelationsAfterIssueUpdated(qc, wsId, payload);
         onIssueUpdated(qc, wsId, issue, {
           assigneeChanged: payload.assignee_changed,
           statusChanged: payload.status_changed,
@@ -1622,10 +1623,9 @@ export function useRealtimeSync(
       if (!issue) return;
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshRelationsAfterIssueCreated(qc, wsId, issue);
         onIssueCreated(qc, wsId, issue);
         refreshSystemWakeups(wsId, issue.parent_issue_id);
-        // A new issue created waiting on others shows up under their `blocking`.
-        if ((issue.parent_issue_id && issue.stage != null) || issue.blocked_by?.some((b) => b.via === "manual")) refreshIssueQueries(qc, wsId);
       }
     });
 
@@ -1635,8 +1635,8 @@ export function useRealtimeSync(
       qc.invalidateQueries({ queryKey: issueKeys.tasksAll(), predicate: (q) => q.queryKey[3] === "subtree" });
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshRelationsAfterIssueDeleted(qc, wsId, issue_id);
         onIssueDeleted(qc, wsId, issue_id);
-        refreshIssueQueries(qc, wsId);
         void onInboxIssueDeleted(qc, wsId, issue_id);
       }
     });
