@@ -384,6 +384,7 @@ export type {
 } from "./telegram";
 export type {
   Autopilot,
+  AutopilotSchedule,
   AutopilotStatus,
   AutopilotExecutionMode,
   AutopilotAssigneeType,
