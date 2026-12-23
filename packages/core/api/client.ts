@@ -90,6 +90,7 @@ import type {
   UpdateRuntimeProfileRequest,
   InboxItem,
   InboxWorkspaceUnread,
+  InboxUnarchiveResult,
   SnoozedInboxIssue,
   IssueSubscriber,
   IssueUnread,
@@ -606,6 +607,7 @@ import {
   InvolvedSquadIdsSchema,
   IssueInboxReadSchema,
   InboxDeleteSchema,
+  InboxUnarchiveSchema,
   InboxItemListSchema,
   SnoozedInboxListSchema,
   SnoozeInboxIssueSchema,
@@ -4052,8 +4054,9 @@ export class ApiClient {
   }
 
   // Inbox
-  async listInbox(signal?: AbortSignal): Promise<InboxItem[]> {
-    const raw = await this.fetch<unknown>("/api/inbox", { signal });
+  async listInbox(signal?: AbortSignal, options?: { fresh?: boolean }): Promise<InboxItem[]> {
+    const url = options?.fresh ? "/api/inbox?fresh=1" : "/api/inbox";
+    const raw = await this.fetch<unknown>(url, { signal });
     return parseWithFallback(raw, InboxItemListSchema, EMPTY_INBOX_ITEMS, {
       endpoint: "GET /api/inbox",
     });
@@ -4083,12 +4086,13 @@ export class ApiClient {
   }
 
   async listArchivedInboxPage(filters: ArchivedInboxFilters, options: {
-    cursor?: string | null; groupId?: string; signal?: AbortSignal;
+    cursor?: string | null; groupId?: string; signal?: AbortSignal; fresh?: boolean;
   } = {}): Promise<ArchivedInboxPage> {
     const params = this.archivedInboxParams(filters);
     params.set("limit", "50");
     if (options.cursor) params.set("cursor", options.cursor);
     if (options.groupId) params.set("group_id", options.groupId);
+    if (options.fresh) params.set("fresh", "1");
     const raw = await this.fetch<unknown>(`/api/inbox/archived/page?${params}`, { signal: options.signal });
     const page = parseWithFallback<ArchivedInboxPage | null>(raw, ArchivedInboxPageSchema, null, {
       endpoint: "GET /api/inbox/archived/page",
@@ -4106,8 +4110,11 @@ export class ApiClient {
     return facets;
   }
 
-  async unarchiveInbox(id: string): Promise<InboxItem> {
-    return this.fetch(`/api/inbox/${id}/unarchive`, { method: "POST" });
+  async unarchiveInbox(id: string): Promise<InboxUnarchiveResult> {
+    const raw = await this.fetch<unknown>(`/api/inbox/${id}/unarchive`, { method: "POST" });
+    return parseWithFallback<InboxUnarchiveResult>(raw, InboxUnarchiveSchema, { archived: false, count: null }, {
+      endpoint: "POST /api/inbox/{id}/unarchive",
+    });
   }
 
   // The viewer's snoozed issues, soonest back first (MUL-9333).
@@ -4187,8 +4194,9 @@ export class ApiClient {
   // to that has unread inbox items. Backs the workspace-switcher dot for
   // OTHER workspaces. Schema-guarded so a contract drift hides the dot rather
   // than crashing the sidebar.
-  async getInboxUnreadSummary(signal?: AbortSignal): Promise<InboxWorkspaceUnread[]> {
-    const raw = await this.fetch<unknown>("/api/inbox/unread-summary", { signal });
+  async getInboxUnreadSummary(signal?: AbortSignal, options?: { fresh?: boolean }): Promise<InboxWorkspaceUnread[]> {
+    const url = options?.fresh ? "/api/inbox/unread-summary?fresh=1" : "/api/inbox/unread-summary";
+    const raw = await this.fetch<unknown>(url, { signal });
     return parseWithFallback(raw, InboxUnreadSummarySchema, EMPTY_INBOX_UNREAD_SUMMARY, {
       endpoint: "GET /api/inbox/unread-summary",
     });
