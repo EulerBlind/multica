@@ -481,6 +481,7 @@ export type {
   WorkspaceAutopilotAddonCheckoutStatus,
   WorkspaceAutopilotAddonCheckout,
   WorkspacePlanChangeHold,
+  WorkspaceScheduledPlanChange,
   WorkspaceTrial,
   WorkspaceTrialState,
   CreateWorkspaceSubscriptionCheckoutRequest,
