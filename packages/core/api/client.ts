@@ -77,6 +77,7 @@ import type {
   IssueTableRowsRequest,
   IssueTableRowsResponse,
   Agent,
+  AgentDetail,
   MikaBootstrapResponse,
   CreateAgentRequest,
   AgentBuilderRuntimeSwitch,
@@ -1011,6 +1012,15 @@ export const CHAT_DRAFT_RESTORE_CAPABILITY = "chat-draft-restore-v1";
  * protocol.AppCapabilityWorkspaceGuestsV1.
  */
 export const WORKSPACE_GUESTS_CAPABILITY = "workspace-guests-v1";
+
+/**
+ * Advertised in X-Client-Capabilities on the agent list: this client reads an
+ * agent's instructions and skill descriptions from `getAgent`, so the list may
+ * leave them out. Without it the server keeps sending them to web and desktop,
+ * because builds released before this render a list row as the agent's page.
+ * Must stay in sync with protocol.AppCapabilityAgentListSummaryV1.
+ */
+export const AGENT_LIST_SUMMARY_CAPABILITY = "agent-list-summary-v1";
 
 /**
  * Body shared by both unsubscribe endpoints: an omitted target means "the
@@ -2994,10 +3004,12 @@ export class ApiClient {
     const search = new URLSearchParams();
     if (params?.workspace_id) search.set("workspace_id", params.workspace_id);
     if (params?.include_archived) search.set("include_archived", "true");
-    return this.fetch(`/api/agents?${search}`);
+    return this.fetch(`/api/agents?${search}`, {
+      headers: { "X-Client-Capabilities": AGENT_LIST_SUMMARY_CAPABILITY },
+    });
   }
 
-  async getAgent(id: string): Promise<Agent> {
+  async getAgent(id: string): Promise<AgentDetail> {
     return this.fetch(`/api/agents/${id}`);
   }
 
@@ -3018,7 +3030,7 @@ export class ApiClient {
     }
   }
 
-  async createAgent(data: CreateAgentRequest): Promise<Agent> {
+  async createAgent(data: CreateAgentRequest): Promise<AgentDetail> {
     assertAgentConversationStartersWriteSupported(data);
     return this.fetch("/api/agents", {
       method: "POST",
@@ -3134,7 +3146,7 @@ export class ApiClient {
     );
   }
 
-  async updateAgent(id: string, data: UpdateAgentRequest): Promise<Agent> {
+  async updateAgent(id: string, data: UpdateAgentRequest): Promise<AgentDetail> {
     assertAgentConversationStartersWriteSupported(data);
     return this.fetch(`/api/agents/${id}`, {
       method: "PUT",
@@ -3142,7 +3154,7 @@ export class ApiClient {
     });
   }
 
-  async archiveAgent(id: string): Promise<Agent> {
+  async archiveAgent(id: string): Promise<AgentDetail> {
     return this.fetch(`/api/agents/${id}/archive`, { method: "POST" });
   }
 
@@ -3186,7 +3198,7 @@ export class ApiClient {
     });
   }
 
-  async restoreAgent(id: string): Promise<Agent> {
+  async restoreAgent(id: string): Promise<AgentDetail> {
     return this.fetch(`/api/agents/${id}/restore`, { method: "POST" });
   }
 
