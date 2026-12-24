@@ -7,7 +7,7 @@
 --
 -- No foreign keys (repo rule): the scanner deletes a comment's findings when
 -- the comment or its issue is deleted, reads join live comments, and workspace
--- teardown removes both tables. Indexes are built concurrently in 859-861.
+-- teardown removes both tables. Indexes are built concurrently in 864-866.
 CREATE TABLE IF NOT EXISTS secret_finding (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id UUID NOT NULL,

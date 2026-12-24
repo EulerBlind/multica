@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useConfigStore } from "@multica/core/config";
 import { dingtalkInstallationsOptions } from "@multica/core/dingtalk";
+import { infoflowInstallationsOptions } from "@multica/core/infoflow";
 import { larkInstallationsOptions } from "@multica/core/lark";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { privateProjectOverviewOptions } from "@multica/core/projects/queries";
@@ -155,6 +156,7 @@ export function useSettingsSearchIndex(
   const dingtalkCached = useQuery({ ...dingtalkInstallationsOptions(wsId), enabled: false }).data;
   const wecomCached = useQuery({ ...wecomInstallationsOptions(wsId), enabled: false }).data;
   const telegramCached = useQuery({ ...telegramInstallationsOptions(wsId), enabled: false }).data;
+  const infoflowCached = useQuery({ ...infoflowInstallationsOptions(wsId), enabled: false }).data;
   const weixinCached = useQuery({ ...weixinInstallationsOptions(wsId), enabled: false }).data;
   const channelConfigured: Record<ChannelIntegration, boolean | undefined> = {
     lark: larkCached?.configured,
@@ -162,6 +164,7 @@ export function useSettingsSearchIndex(
     dingtalk: dingtalkCached?.configured,
     wecom: wecomCached?.configured,
     telegram: telegramCached?.configured,
+    infoflow: infoflowCached?.configured,
     weixin: weixinCached?.configured,
   };
   const visibleChannelsKey = CHANNEL_INTEGRATIONS.filter(

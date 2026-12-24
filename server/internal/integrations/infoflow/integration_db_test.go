@@ -96,6 +96,9 @@ func (infoflowTestTasks) EnqueuePreparedChannelChatTaskInTx(context.Context, pgx
 	return db.AgentTaskQueue{}, nil
 }
 func (infoflowTestTasks) FinalizeChatTaskEnqueue(context.Context, db.AgentTaskQueue) {}
+func (infoflowTestTasks) TaskAwaitsRuntime(context.Context, db.AgentTaskQueue) (bool, error) {
+	return false, nil
+}
 func (infoflowTestTasks) PromoteChannelChatTasksIfMediaReady(context.Context, pgtype.UUID) error {
 	return nil
 }

@@ -89,6 +89,7 @@ vi.mock("../../platform", () => ({ openExternal: vi.fn() }));
 // the workspace slug through @multica/core/paths. The real hook throws outside
 // a workspace-scoped route, so the test supplies a slug like the runtime does.
 vi.mock("@multica/core/paths", () => ({
+  useCurrentWorkspace: () => ({ id: "workspace-1", slug: "acme", name: "Acme" }),
   useRequiredWorkspaceSlug: () => "acme",
   useWorkspacePaths: () => ({
     agent: (id: string) => `/acme/agents/${id}`,
